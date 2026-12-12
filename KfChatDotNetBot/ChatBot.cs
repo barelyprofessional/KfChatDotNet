@@ -940,7 +940,7 @@ public class ChatBot
                 : SentMessageTrackerStatus.ChatDisconnected;
             return messageTracker;
         }
-        if (autoDeleteAfter != null)
+        if (autoDeleteAfter != null && isMainRoom)
         {
             ScheduleMessageAutoDelete(messageTracker, autoDeleteAfter.Value);
         }
