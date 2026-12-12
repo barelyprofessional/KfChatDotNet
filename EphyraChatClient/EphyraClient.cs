@@ -30,8 +30,12 @@ public partial class EphyraClient : IAsyncDisposable
     public const string SessionCookieName = "ephyra_chat_session";
     /// <summary>Largest frame (as UTF-8 encoded JSON) the chat host will take</summary>
     public const int MaxFrameBytes = 16 * 1024;
-    // What KiwiFlare / Tartarus answers with when it wants a challenge solved before it'll pass anything on
-    private const int ChallengeStatusCode = 203;
+    // What KiwiFlare / Tartarus answers a GET (the upgrade included) with when it wants a challenge solved before
+    // it'll pass anything on. Anything with a body gets a 401 instead, see EphyraChallenge
+    private const int ChallengeStatusCode = EphyraChallenge.ChallengePageStatusCode;
+    // How long the web client gives the host to answer an open_side_room
+    private static readonly TimeSpan SideRoomOpenTimeout = TimeSpan.FromSeconds(30);
+    private const string SideRoomKindName = "side";
     // Close code the web client uses when the host stops answering pings
     private const int PongTimeoutCloseCode = 4008;
     // What a 4010 close says when it's for racking up errors and not for something we aren't allowed to do
@@ -55,6 +59,10 @@ public partial class EphyraClient : IAsyncDisposable
     public event EventHandlers.OnReactionEventHandler? OnReaction;
     public event EventHandlers.OnSubtitleChangedEventHandler? OnSubtitleChanged;
     public event EventHandlers.OnMotdChangedEventHandler? OnMotdChanged;
+    public event EventHandlers.OnStreamChangedEventHandler? OnStreamChanged;
+    public event EventHandlers.OnSanctionEventHandler? OnSanction;
+    public event EventHandlers.OnSideRoomChangedEventHandler? OnSideRoomChanged;
+    public event EventHandlers.OnSideRoomEventEventHandler? OnSideRoomEvent;
     public event EventHandlers.OnPrincipalChangedEventHandler? OnPrincipalChanged;
     public event EventHandlers.OnEntryEventHandler? OnEntry;
     public event EventHandlers.OnErrorEventHandler? OnError;
@@ -82,6 +90,11 @@ public partial class EphyraClient : IAsyncDisposable
     /// linked, headless or frozen. While frozen the host only accepts joins and pings, nothing can be posted
     /// </summary>
     public string LinkState { get; private set; } = "linked";
+    /// <summary>
+    /// The room that's home, from <see cref="EphyraClientConfigModel.MainRoomUuid"/>. For when something that happened
+    /// in a side room needs announcing where everybody can see it. Null if there isn't one
+    /// </summary>
+    public string? MainRoomUuid => _config.MainRoomUuid;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -117,6 +130,11 @@ public partial class EphyraClient : IAsyncDisposable
     // Message UUID -> number of the newest edit/delete/restore asked for. An edit that finds a higher number than its
     // own when its turn comes has been overtaken and doesn't need sending
     private readonly ConcurrentDictionary<string, long> _latestChange = new(StringComparer.OrdinalIgnoreCase);
+    // The answer to an open_side_room doesn't say which request it's answering, so only one is ever in flight
+    private readonly SemaphoreSlim _sideRoomOpenLock = new(1, 1);
+    private volatile PendingSideRoomOpen? _pendingSideRoomOpen;
+    // Room UUID -> when a read position may next be sent for it and the highest one that's been asked for
+    private readonly Dictionary<string, ReadPosition> _readPositions = new(StringComparer.OrdinalIgnoreCase);
     // The host limits posting and changing messages separately (it carries on taking posts while it's refusing
     // edits), so they're paced separately too. Otherwise a game that edits too fast would stop the bot from talking
     private readonly CommandPacer _postPacer;
@@ -170,6 +188,35 @@ public partial class EphyraClient : IAsyncDisposable
         public Dictionary<string, ChatPrincipalModel> Presence = new(StringComparer.OrdinalIgnoreCase);
         // The pinned message, null if there isn't one
         public ChatMotdModel? Motd;
+        // The featured stream, null if there isn't one. Shares its spot with the pinned message
+        public ChatStreamModel? Stream;
+        public int WatchingGuests;
+        // What sort of side room it is and who's in it, null for listed rooms. Replaced wholesale whenever it
+        // changes and never modified, as event handlers are handed the same object
+        public ChatSideRoomModel? SideRoom;
+        // When something was last received from or sent to the room. Only looked at for side rooms
+        public DateTime LastActivity = DateTime.UtcNow;
+        // What side_room_changed last said the newest message is, for when that arrives before we know the room
+        public long? AnnouncedLastMessageSeq;
+        // Completed when the room is joined (null) or definitely isn't going to be (the reason)
+        public List<TaskCompletionSource<string?>>? JoinWaiters;
+
+        public bool IsSide => SideRoom != null || Kind == SideRoomKindName;
+    }
+
+    private class PendingSideRoomOpen(List<string> principals)
+    {
+        public readonly List<string> Principals = principals;
+        public readonly TaskCompletionSource<(ChatSideRoomModel? Room, string? Code)> Answer =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private class ReadPosition
+    {
+        public long Sent;
+        public long Wanted;
+        public DateTime NextSend = DateTime.MinValue;
+        public bool Scheduled;
     }
 
     private class PendingOperation(IOperationFrame frame)
@@ -201,6 +248,14 @@ public partial class EphyraClient : IAsyncDisposable
         _postPacer = new CommandPacer(config.MinCommandInterval, config.MaxCommandInterval);
         _operationPacer = new CommandPacer(config.MinCommandInterval, config.MaxCommandInterval);
         LoadCookies(config.Cookies);
+        if (!string.IsNullOrEmpty(config.MainRoomUuid))
+        {
+            lock (_stateLock)
+            {
+                GetRoom(config.MainRoomUuid).Desired = true;
+            }
+        }
+
         _ = Task.Run(DispatchEventsAsync);
     }
 
@@ -852,6 +907,11 @@ public partial class EphyraClient : IAsyncDisposable
                 room.Joining = false;
                 room.ReplayThrough = null;
                 room.Presence = new Dictionary<string, ChatPrincipalModel>(StringComparer.OrdinalIgnoreCase);
+                room.WatchingGuests = 0;
+                // A side room that isn't being kept joined only gets joined again when the host says somebody posted
+                // in it, and it doesn't say so about anything posted while we were away. Going by the old cursor at
+                // that point would drag in everything from the gap as if it had only just been said
+                if (room.IsSide && !room.Desired) room.LastSeq = null;
             }
         }
 
@@ -859,6 +919,8 @@ public partial class EphyraClient : IAsyncDisposable
         {
             operation.Complete(new OperationReply(null, "disconnected"));
         }
+
+        _pendingSideRoomOpen?.Answer.TrySetResult((null, "disconnected"));
     }
 
     #endregion
@@ -895,7 +957,7 @@ public partial class EphyraClient : IAsyncDisposable
         var solver = _config.ChallengeSolver;
         if (solver == null)
         {
-            _logger.Error("Got a 203, so there's a challenge to solve before the chat host can be reached, but no ChallengeSolver is configured");
+            _logger.Error("There's a challenge to solve before the chat host can be reached, but no ChallengeSolver is configured");
             Raise(() => OnAdmissionFailed?.Invoke(this, new ChatAdmissionFailedModel
                 { Failure = ChatAdmissionFailure.ChallengeFailed, StatusCode = ChallengeStatusCode }));
             return false;
@@ -915,7 +977,7 @@ public partial class EphyraClient : IAsyncDisposable
         {
             // Somebody else got a 203 at the same time and solved it while we were waiting, no need to do it twice
             if (Volatile.Read(ref _challengeGeneration) != generation) return true;
-            _logger.Info("Got a 203, so there's a challenge to solve before the chat host can be reached. Solving it");
+            _logger.Info("There's a challenge to solve before the chat host can be reached. Solving it");
             var cookies = await solver(ct);
             if (cookies.Count == 0)
             {
@@ -949,8 +1011,10 @@ public partial class EphyraClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Send a request to the chat host. If it's answered with a challenge instead, solve that and send it once more.
-    /// A 203 can still come back from this if the challenge couldn't be solved, callers must not take it for success
+    /// Send a request to the chat host. If it's answered with a challenge instead (a 203 for a GET, a 401 saying
+    /// challenge_required for anything with a body), solve that and send it once more. A challenge can still come back
+    /// from this if it couldn't be solved, callers must check with <see cref="EphyraChallenge.IsChallengeAsync"/>
+    /// rather than take a 203 for success
     /// </summary>
     /// <param name="build">Builds the request. Called again for the second attempt as a request can't be sent twice</param>
     /// <param name="ct">Cancellation token</param>
@@ -962,7 +1026,7 @@ public partial class EphyraClient : IAsyncDisposable
             response = await Http().SendAsync(request, ct);
         }
 
-        if ((int)response.StatusCode != ChallengeStatusCode || !await SolveChallengeAsync(ct)) return response;
+        if (!await EphyraChallenge.IsChallengeAsync(response, ct) || !await SolveChallengeAsync(ct)) return response;
         response.Dispose();
         using var retry = build();
         return await Http().SendAsync(retry, ct);
@@ -987,7 +1051,16 @@ public partial class EphyraClient : IAsyncDisposable
                 {
                     TicketPath = _config.TicketPath, WhoisPath = _config.WhoisPath, CsrfField = _config.CsrfField
                 };
-                ticket = await forum.RequestTicketAsync(await forum.GetCsrfTokenAsync(ct: ct), ct);
+                try
+                {
+                    ticket = await forum.RequestTicketAsync(await forum.GetCsrfTokenAsync(ct: ct), ct);
+                }
+                catch (EphyraTicketException e) when (e.Failure == ChatAdmissionFailure.ChallengeFailed && _config.ChallengeSolver != null)
+                {
+                    // The forum sits behind the same challenge as the chat host. One go at solving it, then it's a failure
+                    if (!await SolveChallengeAsync(ct)) return false;
+                    ticket = await forum.RequestTicketAsync(await forum.GetCsrfTokenAsync(ct: ct), ct);
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1025,13 +1098,21 @@ public partial class EphyraClient : IAsyncDisposable
                 if (origin != null) request.Headers.TryAddWithoutValidation("Origin", origin);
                 return request;
             }, ct);
-            // 203 counts as success as far as HttpClient is concerned, but it's a challenge page and not a session
-            if (!response.IsSuccessStatusCode || (int)response.StatusCode == ChallengeStatusCode)
+            // Still a challenge after having had a go at solving it. That's not the chat host turning the ticket down, it
+            // never saw it. (A 203 also counts as success as far as HttpClient is concerned, which it very much isn't)
+            var challenged = await EphyraChallenge.IsChallengeAsync(response, ct);
+            if (!response.IsSuccessStatusCode || challenged)
             {
                 var body = await response.Content.ReadAsStringAsync(ct);
-                _logger.Error($"Chat host wouldn't take the ticket. Returned {(int)response.StatusCode}: {body}");
+                var status = (int)response.StatusCode;
+                _logger.Error(challenged
+                    ? $"Couldn't get the ticket to the chat host, there's a challenge in the way ({status})"
+                    : $"Chat host wouldn't take the ticket. Returned {status}: {body}");
                 Raise(() => OnAdmissionFailed?.Invoke(this, new ChatAdmissionFailedModel
-                    { Failure = ChatAdmissionFailure.ChatHostRefused, StatusCode = (int)response.StatusCode }));
+                {
+                    Failure = challenged ? ChatAdmissionFailure.ChallengeFailed : ChatAdmissionFailure.ChatHostRefused,
+                    StatusCode = status
+                }));
                 return false;
             }
         }
@@ -1094,7 +1175,30 @@ public partial class EphyraClient : IAsyncDisposable
                 HandlePrincipalChanged(root.Deserialize<PrincipalFrame>(JsonOptions)!);
                 return;
             case "entry":
-                HandleEntry(root.Deserialize<EntryFrame>(JsonOptions)!);
+                EntryFrame entry;
+                try
+                {
+                    entry = root.Deserialize<EntryFrame>(JsonOptions)!;
+                }
+                catch (JsonException)
+                {
+                    // Something in it isn't the type we took it to be. The entry is lost to us, but the room has still
+                    // moved on by one. If the cursor didn't, everything after this would look like it came after a
+                    // gap, and the rejoin to fill the gap would only serve up this same entry again
+                    if (root.TryGetProperty("chat_room_uuid", out var entryRoom) && entryRoom.ValueKind == JsonValueKind.String &&
+                        root.TryGetProperty("room_seq", out var entrySeq) && entrySeq.ValueKind == JsonValueKind.Number &&
+                        entrySeq.TryGetInt64(out var unreadableSeq))
+                    {
+                        AdvanceRoom(entryRoom.GetString()!, unreadableSeq, out _);
+                    }
+
+                    throw;
+                }
+
+                HandleEntry(entry);
+                return;
+            case "side_room_changed":
+                HandleSideRoomChanged(root.Deserialize<SideRoomChangedFrame>(JsonOptions)!);
                 return;
             case "elided":
                 // Something happened at this sequence that we're not allowed to see. Only the cursor moves
@@ -1152,6 +1256,9 @@ public partial class EphyraClient : IAsyncDisposable
         }));
         _ = Task.Run(() => PingLoopAsync(connection));
         _ = Task.Run(() => JoinDesiredRoomsAsync(connection));
+        // Whether or not side rooms are followed: one that was opened to say something in shouldn't stay subscribed
+        // (and get rejoined after every reconnect) for as long as the process lives
+        if (_config.SideRoomIdleTimeout != null) _ = Task.Run(() => SideRoomIdleLoopAsync(connection));
     }
 
     private async Task JoinDesiredRoomsAsync(Connection connection)
@@ -1159,7 +1266,10 @@ public partial class EphyraClient : IAsyncDisposable
         List<string> rooms;
         lock (_stateLock)
         {
-            rooms = _rooms.Values.Where(room => room.Desired).Select(room => room.Uuid).ToList();
+            // Home first, it's the one that matters. Side rooms can wait their turn
+            rooms = _rooms.Values.Where(room => room.Desired)
+                .OrderBy(room => string.Equals(room.Uuid, MainRoomUuid, StringComparison.OrdinalIgnoreCase) ? 0 : room.IsSide ? 2 : 1)
+                .Select(room => room.Uuid).ToList();
         }
 
         try
@@ -1187,32 +1297,136 @@ public partial class EphyraClient : IAsyncDisposable
     private void HandleJoined(JoinedFrame frame)
     {
         bool resumed;
-        var pin = frame.ChatRoomMotd;
+        var streamed = frame.ChatRoomStream;
+        var stream = BuildStream(frame.ChatRoomUuid, streamed?.ChatRoomStreamProvider, streamed?.ChatRoomStreamSource, streamed?.ChatRoomStreamUrl);
+        // There's one spot at the top of the room and a featured stream has it, whatever else the join says is pinned
+        var pin = stream == null ? frame.ChatRoomMotd : null;
         var motd = BuildMotd(frame.ChatRoomUuid, pin?.ChatMessageUuid, pin?.ChatRoomMotdHtml, pin?.ChatRoomMotdPreviewHtml,
             pin?.AuthorPrincipalUuid, pin?.AuthorDisplayName, pin?.AuthorAvatarUrl);
+        var sideRoom = frame.ChatRoomKind == SideRoomKindName ? BuildSideRoom(frame) : null;
+        List<TaskCompletionSource<string?>>? waiters;
+        bool asked;
         lock (_stateLock)
         {
             var room = GetRoom(frame.ChatRoomUuid);
+            asked = room.Joining;
             resumed = room.Joining && room.JoinSentWithCursor;
             // The join says what's pinned right now. Any pins in the replay that follows are older than this or the same
             room.Motd = motd;
+            room.Stream = stream;
             room.Joined = true;
             room.Joining = false;
             room.JoinFailures = 0;
             room.Kind = frame.ChatRoomKind;
             room.ReplayThrough = frame.HeadSeq;
             room.ReplayIsHistory = !resumed;
+            room.LastActivity = DateTime.UtcNow;
             // An empty room has nothing to replay, so this is the only chance to learn where the cursor is
             if (frame.HeadSeq == 0 && room.LastSeq == null) room.LastSeq = 0;
+            if (sideRoom != null)
+            {
+                // Where the newest message is only ever comes from side_room_changed, hang onto what that said
+                sideRoom.LastMessageSeq = room.SideRoom?.LastMessageSeq ?? room.AnnouncedLastMessageSeq;
+                if (room.SideRoom?.ReadSeq > (sideRoom.ReadSeq ?? 0)) sideRoom.ReadSeq = room.SideRoom.ReadSeq;
+                // Nobody has to have asked for this join: it's also what opening a side room is answered with
+                if (_config.FollowSideRooms) room.Desired = true;
+            }
+
+            room.SideRoom = sideRoom;
+            waiters = room.JoinWaiters;
+            room.JoinWaiters = null;
         }
 
-        _logger.Info($"Joined {frame.ChatRoomUuid} ({frame.ChatRoomKind}), head sequence is {frame.HeadSeq}, resumed => {resumed}, " +
-                     $"pinned message => {motd?.MessageUuid ?? "none"}");
-        if (frame.Members != null) Remember(frame.Members);
+        _logger.Info($"Joined {frame.ChatRoomUuid} ({frame.ChatRoomKind}{(sideRoom == null ? string.Empty : $", {sideRoom.Kind}, {sideRoom.Members.Count} member(s)")}), " +
+                     $"head sequence is {frame.HeadSeq}, resumed => {resumed}, pinned message => {motd?.MessageUuid ?? "none"}, " +
+                     $"featured stream => {(stream == null ? "none" : $"{stream.Provider}/{stream.Source}")}");
+        if (frame.Members != null) RememberMembers(frame.Members);
         Raise(() => OnRoomJoined?.Invoke(this, new ChatRoomJoinedModel
         {
-            RoomUuid = frame.ChatRoomUuid, RoomKind = frame.ChatRoomKind, HeadSeq = frame.HeadSeq, Resumed = resumed, Motd = motd
+            RoomUuid = frame.ChatRoomUuid, RoomKind = frame.ChatRoomKind, HeadSeq = frame.HeadSeq, Resumed = resumed, Motd = motd,
+            Stream = stream, SideRoom = sideRoom
         }));
+        if (waiters != null)
+        {
+            foreach (var waiter in waiters) waiter.TrySetResult(null);
+        }
+
+        // The answer to an open is a join nobody asked for. For a direct chat one we did ask for will do as well, as
+        // there's only the one room per pair. For a group it won't: several principals always make a new group, and
+        // a join we sent ourselves is for one there already was, which may well have the same people in it
+        var pending = _pendingSideRoomOpen;
+        if (pending != null && sideRoom != null && AnswersOpen(pending, sideRoom) && !(asked && pending.Principals.Count > 1))
+        {
+            pending.Answer.TrySetResult((sideRoom, null));
+        }
+    }
+
+    // The host doesn't say which open_side_room a join is the answer to, so go by whether it's the room that was asked for
+    private static bool AnswersOpen(PendingSideRoomOpen pending, ChatSideRoomModel room)
+    {
+        var wanted = pending.Principals.Count == 1 ? ChatSideRoomKind.Direct : ChatSideRoomKind.Group;
+        if (room.Kind != wanted) return false;
+        // A join that doesn't list who's in the room gives nothing more to go on
+        if (room.Members.Count == 0) return true;
+        return pending.Principals.All(principal =>
+            room.Members.Any(member => string.Equals(member.PrincipalUuid, principal, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static ChatSideRoomModel BuildSideRoom(JoinedFrame frame)
+    {
+        // Same as the web client: anything that doesn't say it's a group is a pair
+        var kind = frame.SideRoomKind == "group" ? ChatSideRoomKind.Group : ChatSideRoomKind.Direct;
+        var members = new List<ChatSideRoomMemberModel>();
+        foreach (var item in frame.Members ?? [])
+        {
+            var member = BuildMember(item.PrincipalUuid, item.DisplayName, item.AvatarUrl, ToTimestamp(item.AddedAt));
+            if (member == null || members.Any(known => string.Equals(known.PrincipalUuid, member.PrincipalUuid, StringComparison.OrdinalIgnoreCase))) continue;
+            members.Add(member);
+        }
+
+        return new ChatSideRoomModel
+        {
+            RoomUuid = frame.ChatRoomUuid,
+            Kind = kind,
+            // A pair has neither, whatever the host might send along
+            Title = kind == ChatSideRoomKind.Group && !string.IsNullOrWhiteSpace(frame.Title) ? frame.Title : null,
+            OwnerPrincipalUuid = kind == ChatSideRoomKind.Group && !string.IsNullOrEmpty(frame.OwnerPrincipalUuid) ? frame.OwnerPrincipalUuid : null,
+            Slug = string.IsNullOrEmpty(frame.Slug) ? null : frame.Slug,
+            Members = members,
+            ReadSeq = frame.ReadSeq is >= 0 ? frame.ReadSeq : 0
+        };
+    }
+
+    private static ChatSideRoomMemberModel? BuildMember(string? principalUuid, string? displayName, string? avatarUrl, DateTimeOffset? addedAt)
+    {
+        if (string.IsNullOrEmpty(principalUuid) || string.IsNullOrEmpty(displayName)) return null;
+        return new ChatSideRoomMemberModel
+        {
+            PrincipalUuid = principalUuid, DisplayName = displayName, AvatarUrl = ToUri(avatarUrl), AddedAt = addedAt
+        };
+    }
+
+    // The host has been seen sending times as Unix seconds and the web client reads some as ISO 8601, so take either
+    private static DateTimeOffset? ToTimestamp(JsonElement? value)
+    {
+        if (value is not { } element) return null;
+        try
+        {
+            if (element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out var unix) && unix > 0) return DateTimeOffset.FromUnixTimeSeconds(unix);
+            if (element.ValueKind == JsonValueKind.String) return ChatRowParser.Timestamp(element.GetString());
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            // Not a time anyone could mean
+        }
+
+        return null;
+    }
+
+    private static ChatStreamModel? BuildStream(string roomUuid, string? provider, string? source, string? url)
+    {
+        if (string.IsNullOrEmpty(provider) || string.IsNullOrEmpty(source)) return null;
+        return new ChatStreamModel { RoomUuid = roomUuid, Provider = provider, Source = source, Url = string.IsNullOrEmpty(url) ? null : url };
     }
 
     private ChatMotdModel? BuildMotd(string roomUuid, string? messageUuid, string? html, string? previewHtml,
@@ -1251,10 +1465,146 @@ public partial class EphyraClient : IAsyncDisposable
             room.Joining = false;
             room.Desired = false;
             room.Presence = new Dictionary<string, ChatPrincipalModel>(StringComparer.OrdinalIgnoreCase);
+            room.WatchingGuests = 0;
+            // Being dropped from a side room means we're no longer in it, and its log isn't ours to resume anymore
+            if (room.IsSide)
+            {
+                room.SideRoom = null;
+                room.LastSeq = null;
+            }
+
+            FailJoinWaiters(room, frame.Reason ?? "left");
         }
 
         _logger.Info($"Left {frame.ChatRoomUuid}, reason: {frame.Reason}");
         Raise(() => OnRoomLeft?.Invoke(this, frame.ChatRoomUuid, frame.Reason));
+    }
+
+    // Caller must hold _stateLock
+    private static void FailJoinWaiters(RoomState room, string reason)
+    {
+        if (room.JoinWaiters == null) return;
+        foreach (var waiter in room.JoinWaiters) waiter.TrySetResult(reason);
+        room.JoinWaiters = null;
+    }
+
+    private void HandleSideRoomChanged(SideRoomChangedFrame frame)
+    {
+        if (string.IsNullOrEmpty(frame.ChatRoomUuid)) return;
+        var change = frame.Change switch
+        {
+            "opened" => ChatSideRoomChange.Opened,
+            "closed" => ChatSideRoomChange.Closed,
+            "message" => ChatSideRoomChange.Message,
+            "members" => ChatSideRoomChange.Members,
+            "title" => ChatSideRoomChange.Title,
+            "owner" => ChatSideRoomChange.Owner,
+            "read" => ChatSideRoomChange.Read,
+            _ => ChatSideRoomChange.Unknown
+        };
+        var join = false;
+        lock (_stateLock)
+        {
+            if (change == ChatSideRoomChange.Closed)
+            {
+                // We're out of it. Nothing more is to be sent for the room, the host no longer knows it as ours
+                if (_rooms.TryGetValue(frame.ChatRoomUuid, out var closed))
+                {
+                    closed.Desired = false;
+                    closed.Joined = false;
+                    closed.Joining = false;
+                    closed.SideRoom = null;
+                    closed.LastSeq = null;
+                    FailJoinWaiters(closed, "closed");
+                }
+
+                _readPositions.Remove(frame.ChatRoomUuid);
+            }
+            else
+            {
+                var room = GetRoom(frame.ChatRoomUuid);
+                room.Kind ??= SideRoomKindName;
+                if (frame.LastMessageSeq > (room.AnnouncedLastMessageSeq ?? 0)) room.AnnouncedLastMessageSeq = frame.LastMessageSeq;
+                if (room.SideRoom is { } known && (frame.LastMessageSeq > (known.LastMessageSeq ?? 0) || frame.ReadSeq > (known.ReadSeq ?? 0)))
+                {
+                    // Positions only ever move forward. A new object as the old one may be in an event handler's hands
+                    room.SideRoom = CopySideRoom(known, lastMessageSeq: Math.Max(frame.LastMessageSeq ?? 0, known.LastMessageSeq ?? 0),
+                        readSeq: Math.Max(frame.ReadSeq ?? 0, known.ReadSeq ?? 0));
+                }
+
+                if (_config.FollowSideRooms && change == ChatSideRoomChange.Message && room is { Joined: false, Joining: false } && IsConnected())
+                {
+                    // Not somewhere we've been keeping up with, so pick it up from just before the message this is
+                    // about. That way the message arrives as the one thing we missed rather than buried in a backlog
+                    // of things that were said long before, none of which should be acted on now
+                    if (room.LastSeq == null && frame.LastMessageSeq is > 0) room.LastSeq = frame.LastMessageSeq - 1;
+                    room.Desired = true;
+                    join = true;
+                }
+            }
+        }
+
+        _logger.Debug($"Side room {frame.ChatRoomUuid} changed: {frame.Change}, last message => {frame.LastMessageSeq}, read => {frame.ReadSeq}");
+        Raise(() => OnSideRoomChanged?.Invoke(this, new ChatSideRoomChangedModel
+        {
+            RoomUuid = frame.ChatRoomUuid, Change = change, RawChange = frame.Change, LastMessageSeq = frame.LastMessageSeq, ReadSeq = frame.ReadSeq
+        }));
+        if (join) _ = SendJoinAsync(frame.ChatRoomUuid, false);
+    }
+
+    private static ChatSideRoomModel CopySideRoom(ChatSideRoomModel room, List<ChatSideRoomMemberModel>? members = null,
+        long? lastMessageSeq = null, long? readSeq = null)
+    {
+        return new ChatSideRoomModel
+        {
+            RoomUuid = room.RoomUuid,
+            Kind = room.Kind,
+            Title = room.Title,
+            Slug = room.Slug,
+            OwnerPrincipalUuid = room.OwnerPrincipalUuid,
+            Members = members ?? room.Members,
+            LastMessageSeq = lastMessageSeq ?? room.LastMessageSeq,
+            ReadSeq = readSeq ?? room.ReadSeq
+        };
+    }
+
+    // With FollowSideRooms on a side room gets subscribed the moment somebody says something in it. Left at that the
+    // list only ever grows, and every one of them is another join to get through after a reconnect. So the ones
+    // nobody has said anything in for a while are dropped again. We stay a member, the host still says when somebody
+    // posts there, and that's when it gets picked back up
+    private async Task SideRoomIdleLoopAsync(Connection connection)
+    {
+        var ct = connection.Cts.Token;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (_config.SideRoomIdleTimeout is not { } timeout) continue;
+                List<string> idle;
+                lock (_stateLock)
+                {
+                    var cutoff = DateTime.UtcNow - timeout;
+                    idle = _rooms.Values.Where(room => room is { IsSide: true, Joined: true } && room.LastActivity < cutoff)
+                        .Select(room => room.Uuid).ToList();
+                }
+
+                foreach (var room in idle)
+                {
+                    _logger.Debug($"Nothing has happened in side room {room} for a while, unsubscribing from it");
+                    await UnsubscribeRoomAsync(room);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Connection went away
+        }
+        catch (Exception e)
+        {
+            _logger.Error("Side room idle loop died");
+            _logger.Error(e);
+        }
     }
 
     // The host can't (or won't) replay from our cursor. The subscription is gone until we join again from the top
@@ -1276,12 +1626,14 @@ public partial class EphyraClient : IAsyncDisposable
 
     private void HandlePresence(PresenceFrame frame)
     {
-        var principals = Remember(frame.Principals ?? []);
+        var principals = Remember(frame.Principals ?? [], true);
+        var watchingGuests = frame.WatchingGuests is { ValueKind: JsonValueKind.Number } guests && guests.TryGetInt32(out var count) && count > 0 ? count : 0;
         List<ChatPrincipalModel> joined;
         List<ChatPrincipalModel> parted;
         lock (_stateLock)
         {
             var room = GetRoom(frame.ChatRoomUuid);
+            room.WatchingGuests = watchingGuests;
             var current = new Dictionary<string, ChatPrincipalModel>(StringComparer.OrdinalIgnoreCase);
             foreach (var principal in principals) current[principal.PrincipalUuid] = principal;
             joined = current.Values.Where(principal => !room.Presence.ContainsKey(principal.PrincipalUuid)).ToList();
@@ -1312,7 +1664,30 @@ public partial class EphyraClient : IAsyncDisposable
         {
             foreach (var room in _rooms.Values)
             {
-                if (room.Presence.ContainsKey(principal.PrincipalUuid)) room.Presence[principal.PrincipalUuid] = principal;
+                if (room.Presence.TryGetValue(principal.PrincipalUuid, out var present))
+                {
+                    // Whether they're watching the stream is a matter for the presence list, not for their profile
+                    room.Presence[principal.PrincipalUuid] = present.Watching
+                        ? new ChatPrincipalModel
+                        {
+                            PrincipalUuid = principal.PrincipalUuid, DisplayName = principal.DisplayName, AvatarUrl = principal.AvatarUrl,
+                            Badges = principal.Badges, Watching = true
+                        }
+                        : principal;
+                }
+
+                if (room.SideRoom is { } sideRoom && sideRoom.Members.Any(member => string.Equals(member.PrincipalUuid, principal.PrincipalUuid, StringComparison.OrdinalIgnoreCase)))
+                {
+                    room.SideRoom = CopySideRoom(sideRoom, sideRoom.Members.Select(member =>
+                        string.Equals(member.PrincipalUuid, principal.PrincipalUuid, StringComparison.OrdinalIgnoreCase)
+                            ? new ChatSideRoomMemberModel
+                            {
+                                PrincipalUuid = member.PrincipalUuid, DisplayName = principal.DisplayName,
+                                AvatarUrl = principal.AvatarUrl ?? member.AvatarUrl, AddedAt = member.AddedAt
+                            }
+                            : member).ToList());
+                }
+
                 if (room.Motd?.Author == null || !string.Equals(room.Motd.Author.PrincipalUuid, principal.PrincipalUuid, StringComparison.OrdinalIgnoreCase)) continue;
                 // A new object rather than a change to the old one, which event handlers may still be holding on to
                 room.Motd = new ChatMotdModel
@@ -1328,7 +1703,7 @@ public partial class EphyraClient : IAsyncDisposable
         Raise(() => OnPrincipalChanged?.Invoke(this, principal, previous));
     }
 
-    private List<ChatPrincipalModel> Remember(List<PrincipalFrame> frames)
+    private List<ChatPrincipalModel> Remember(List<PrincipalFrame> frames, bool presence = false)
     {
         var principals = new List<ChatPrincipalModel>();
         foreach (var frame in frames)
@@ -1342,10 +1717,40 @@ public partial class EphyraClient : IAsyncDisposable
                 Badges = frame.Badges ?? []
             };
             _directory[principal.PrincipalUuid] = principal;
+            // Watching the stream is only true of them in this room at this moment, so it stays out of the directory
+            if (presence && frame.Watching is { ValueKind: JsonValueKind.True })
+            {
+                principal = new ChatPrincipalModel
+                {
+                    PrincipalUuid = principal.PrincipalUuid, DisplayName = principal.DisplayName, AvatarUrl = principal.AvatarUrl,
+                    Badges = principal.Badges, Watching = true
+                };
+            }
+
             principals.Add(principal);
         }
 
         return principals;
+    }
+
+    // Members of a side room come without badges, so they only fill in what isn't known about somebody yet instead of
+    // replacing it the way a presence list does
+    private void RememberMembers(List<PrincipalFrame> frames)
+    {
+        foreach (var frame in frames)
+        {
+            if (string.IsNullOrEmpty(frame.PrincipalUuid) || string.IsNullOrEmpty(frame.DisplayName)) continue;
+            _directory.AddOrUpdate(frame.PrincipalUuid, uuid => new ChatPrincipalModel
+            {
+                PrincipalUuid = uuid, DisplayName = frame.DisplayName, AvatarUrl = ToUri(frame.AvatarUrl), Badges = frame.Badges ?? []
+            }, (uuid, known) => new ChatPrincipalModel
+            {
+                PrincipalUuid = uuid,
+                DisplayName = frame.DisplayName,
+                AvatarUrl = ToUri(frame.AvatarUrl) ?? known.AvatarUrl,
+                Badges = frame.Badges is { Count: > 0 } ? frame.Badges : known.Badges
+            });
+        }
     }
 
     private static Uri? ToUri(string? value)
@@ -1374,6 +1779,7 @@ public partial class EphyraClient : IAsyncDisposable
             else
             {
                 room.LastSeq = seq;
+                room.LastActivity = DateTime.UtcNow;
                 if (room.ReplayThrough != null && seq <= room.ReplayThrough)
                 {
                     origin = room.ReplayIsHistory ? ChatEntryOrigin.History : ChatEntryOrigin.Recovered;
@@ -1473,20 +1879,161 @@ public partial class EphyraClient : IAsyncDisposable
                 var motd = BuildMotd(frame.ChatRoomUuid, frame.ChatMessageUuid, frame.ChatRoomMotdHtml, frame.ChatRoomMotdPreviewHtml,
                     frame.AuthorPrincipalUuid, frame.AuthorDisplayName, frame.AuthorAvatarUrl);
                 // Pins out of a replay are old news, the join it came with already said what's pinned now
+                var tookStreamDown = false;
                 if (origin == ChatEntryOrigin.Live)
                 {
                     lock (_stateLock)
                     {
-                        GetRoom(frame.ChatRoomUuid).Motd = motd;
+                        var room = GetRoom(frame.ChatRoomUuid);
+                        room.Motd = motd;
+                        // One spot at the top of the room: pinning a message takes a featured stream down. The host
+                        // doesn't send a separate entry to say so
+                        if (motd != null && room.Stream != null)
+                        {
+                            room.Stream = null;
+                            tookStreamDown = true;
+                        }
                     }
                 }
 
                 Raise(() => OnMotdChanged?.Invoke(this, frame.ChatRoomUuid, motd, origin));
+                if (tookStreamDown) Raise(() => OnStreamChanged?.Invoke(this, frame.ChatRoomUuid, null, origin));
                 break;
             }
+            case EntryKinds.RoomStreamSet:
+            {
+                var stream = BuildStream(frame.ChatRoomUuid, frame.ChatRoomStreamProvider, frame.ChatRoomStreamSource, frame.ChatRoomStreamUrl);
+                // Same as pins: out of a replay it's old news, the join already said what's featured now
+                var tookPinDown = false;
+                if (origin == ChatEntryOrigin.Live)
+                {
+                    lock (_stateLock)
+                    {
+                        var room = GetRoom(frame.ChatRoomUuid);
+                        room.Stream = stream;
+                        if (stream != null && room.Motd != null)
+                        {
+                            room.Motd = null;
+                            tookPinDown = true;
+                        }
+                    }
+                }
+
+                Raise(() => OnStreamChanged?.Invoke(this, frame.ChatRoomUuid, stream, origin));
+                if (tookPinDown) Raise(() => OnMotdChanged?.Invoke(this, frame.ChatRoomUuid, null, origin));
+                break;
+            }
+            case EntryKinds.SanctionApplied:
+            case EntryKinds.SanctionLifted:
+            {
+                var sanction = new ChatSanctionModel
+                {
+                    RoomUuid = frame.ChatRoomUuid,
+                    RoomSeq = frame.RoomSeq,
+                    Lifted = frame.Kind == EntryKinds.SanctionLifted,
+                    SanctionUuid = ExtraString(frame, "chat_sanction_uuid"),
+                    PrincipalUuid = frame.PrincipalUuid,
+                    ActorPrincipalUuid = frame.ActorPrincipalUuid,
+                    SanctionKind = ExtraString(frame, "sanction_kind"),
+                    ExpiresAt = frame.Extra != null && frame.Extra.TryGetValue("expires_at", out var expires) ? ToTimestamp(expires) : null,
+                    Reason = frame.Reason,
+                    At = at,
+                    Origin = origin,
+                    Entry = frame
+                };
+                Raise(() => OnSanction?.Invoke(this, sanction));
+                break;
+            }
+            case EntryKinds.SideRoomMemberAdded:
+            case EntryKinds.SideRoomMemberLeft:
+            case EntryKinds.SideRoomMemberRemoved:
+            case EntryKinds.SideRoomTitleSet:
+            case EntryKinds.SideRoomOwnerSet:
+                HandleSideRoomEntry(frame, at, origin);
+                break;
         }
 
         Raise(() => OnEntry?.Invoke(this, frame, origin));
+    }
+
+    private static string? ExtraString(EntryFrame frame, string name)
+    {
+        return frame.Extra != null && frame.Extra.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    // An entry that changes a side room itself: who's in it, what it's called, who owns it
+    private void HandleSideRoomEntry(EntryFrame frame, DateTimeOffset? at, ChatEntryOrigin origin)
+    {
+        var kind = frame.Kind switch
+        {
+            EntryKinds.SideRoomMemberAdded => ChatSideRoomEventKind.MemberAdded,
+            EntryKinds.SideRoomMemberLeft => ChatSideRoomEventKind.MemberLeft,
+            EntryKinds.SideRoomMemberRemoved => ChatSideRoomEventKind.MemberRemoved,
+            EntryKinds.SideRoomTitleSet => ChatSideRoomEventKind.TitleSet,
+            _ => ChatSideRoomEventKind.OwnerSet
+        };
+        var subject = string.IsNullOrEmpty(frame.PrincipalUuid) ? null : frame.PrincipalUuid;
+        var title = string.IsNullOrWhiteSpace(frame.Title) ? null : frame.Title;
+        ChatSideRoomMemberModel? member = null;
+        if (kind == ChatSideRoomEventKind.MemberAdded)
+        {
+            var addedAt = frame.Extra != null && frame.Extra.TryGetValue("added_at", out var added) ? ToTimestamp(added) : null;
+            member = BuildMember(frame.PrincipalUuid, frame.DisplayName, frame.AvatarUrl, addedAt ?? at);
+            if (member != null)
+            {
+                RememberMembers([new PrincipalFrame { PrincipalUuid = member.PrincipalUuid, DisplayName = member.DisplayName, AvatarUrl = frame.AvatarUrl }]);
+            }
+        }
+
+        ChatSideRoomModel? state;
+        lock (_stateLock)
+        {
+            var room = GetRoom(frame.ChatRoomUuid);
+            // Only what happens after the join changes the room. Its member list was as of the head of the log, so
+            // anything out of the replay is already in there
+            if (origin == ChatEntryOrigin.Live && room.SideRoom is { } current)
+            {
+                bool IsSubject(ChatSideRoomMemberModel known) => string.Equals(known.PrincipalUuid, subject, StringComparison.OrdinalIgnoreCase);
+                switch (kind)
+                {
+                    case ChatSideRoomEventKind.MemberAdded when member != null && !current.Members.Any(IsSubject):
+                        room.SideRoom = CopySideRoom(current, [..current.Members, member]);
+                        break;
+                    case ChatSideRoomEventKind.MemberLeft or ChatSideRoomEventKind.MemberRemoved when current.Members.Any(IsSubject):
+                        room.SideRoom = CopySideRoom(current, current.Members.Where(known => !IsSubject(known)).ToList());
+                        break;
+                    case ChatSideRoomEventKind.TitleSet when current.Kind == ChatSideRoomKind.Group:
+                        room.SideRoom = CopySideRoom(current);
+                        room.SideRoom.Title = title;
+                        break;
+                    case ChatSideRoomEventKind.OwnerSet when current.Kind == ChatSideRoomKind.Group && subject != null:
+                        room.SideRoom = CopySideRoom(current);
+                        room.SideRoom.OwnerPrincipalUuid = subject;
+                        break;
+                }
+            }
+
+            state = room.SideRoom;
+        }
+
+        var sideRoomEvent = new ChatSideRoomEventModel
+        {
+            RoomUuid = frame.ChatRoomUuid,
+            RoomSeq = frame.RoomSeq,
+            Kind = kind,
+            PrincipalUuid = kind == ChatSideRoomEventKind.TitleSet ? null : subject,
+            Member = member,
+            Title = kind == ChatSideRoomEventKind.TitleSet ? title : null,
+            ActorPrincipalUuid = frame.ActorPrincipalUuid,
+            At = at,
+            IsSelf = kind is ChatSideRoomEventKind.MemberLeft or ChatSideRoomEventKind.MemberRemoved && subject != null &&
+                     string.Equals(subject, PrincipalUuid, StringComparison.OrdinalIgnoreCase),
+            Origin = origin,
+            Room = state
+        };
+        Raise(() => OnSideRoomEvent?.Invoke(this, sideRoomEvent));
     }
 
     private ChatMessageModel BuildMessage(EntryFrame frame, ChatRowModel? row, long stateSeq, DateTimeOffset? at, ChatEntryOrigin origin)
@@ -1586,9 +2133,17 @@ public partial class EphyraClient : IAsyncDisposable
             return;
         }
 
+        // Opening a side room names no room, so its refusal is the one error that comes back referring to nothing
+        if (frame.Ref == null && _pendingSideRoomOpen is { } pendingOpen && ErrorCodes.IsSideRoomOpenRefusal(frame.Code))
+        {
+            pendingOpen.Answer.TrySetResult((null, frame.Code));
+            return;
+        }
+
         if (frame.Ref != null)
         {
             RoomState? joining = null;
+            var terminal = ErrorCodes.IsRoomDenial(frame.Code);
             lock (_stateLock)
             {
                 if (_rooms.TryGetValue(frame.Ref, out var room) && room.Joining)
@@ -1596,12 +2151,24 @@ public partial class EphyraClient : IAsyncDisposable
                     room.Joining = false;
                     room.JoinFailures++;
                     joining = room;
+                    if (terminal)
+                    {
+                        // A side room we're not let into is one we're no longer a member of. Trying again after every
+                        // reconnect won't change that
+                        if (room.IsSide)
+                        {
+                            room.Desired = false;
+                            room.SideRoom = null;
+                            room.LastSeq = null;
+                        }
+
+                        FailJoinWaiters(room, frame.Code ?? "refused");
+                    }
                 }
             }
 
             if (joining != null)
             {
-                var terminal = ErrorCodes.IsRoomDenial(frame.Code);
                 Raise(() => OnRoomJoinFailed?.Invoke(this, new ChatRoomJoinFailedModel
                     { RoomUuid = joining.Uuid, Code = frame.Code, Terminal = terminal }));
                 if (!terminal) _ = RetryJoinAsync(joining.Uuid, joining.JoinFailures);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Humanizer;
 using KfChatDotNetBot.Extensions;
@@ -24,7 +25,6 @@ public class GetBalanceCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -33,12 +33,12 @@ public class GetBalanceCommand : ICommand
         if (message.MessageRawHtmlDecoded.EndsWith("exact"))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance is {gambler!.Balance}", true);
+                $"{user.FormatUsername()}, your balance is {gambler!.Balance}");
         }
         else
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance is {await gambler!.Balance.FormatKasinoCurrencyAsync()}", true);
+                $"{user.FormatUsername()}, your balance is {await gambler!.Balance.FormatKasinoCurrencyAsync()}");
         }
 
 
@@ -46,7 +46,7 @@ public class GetBalanceCommand : ICommand
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
             await botInstance.SendChatMessageAsync(
-                $"{await botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].FormatBalanceAsync()}", true,
+                $"{await botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].FormatBalanceAsync()}",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
         }
     }
@@ -62,7 +62,6 @@ public class GetExclusionCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -74,7 +73,7 @@ public class GetExclusionCommand : ICommand
         var exclusion = await Money.GetActiveExclusionAsync(gambler.Id, ct: ctx);
         if (exclusion == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you are currently not excluded.", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you are currently not excluded.");
             return;
         }
 
@@ -85,7 +84,7 @@ public class GetExclusionCommand : ICommand
             (exclusion.Expires - DateTimeOffset.UtcNow).Humanize(precision: 2, minUnit: TimeUnit.Second,
                 maxUnit: TimeUnit.Day);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, your exclusion for {duration} expires in {expires}", true);
+            $"{user.FormatUsername()}, your exclusion for {duration} expires in {expires}");
     }
 }
 
@@ -100,7 +99,6 @@ public class SendJuiceCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -108,7 +106,7 @@ public class SendJuiceCommand : ICommand
         await using var db = new ApplicationDbContext();
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
         var targetUser = await db.Users.FirstOrDefaultAsync(u => u.KfId == int.Parse(arguments["user_id"].Value), ctx);
-        var amount = decimal.Parse(arguments["amount"].Value);
+        var amount = decimal.Parse(arguments["amount"].Value, CultureInfo.InvariantCulture);
         if (gambler == null)
         {
             logger.Error($"Caught a null when looking up {user.KfUsername}");
@@ -116,20 +114,20 @@ public class SendJuiceCommand : ICommand
         }
         if (gambler.Balance < amount)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you don't have enough money to juice this much.", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you don't have enough money to juice this much.");
             return;
         }
 
         if (targetUser == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the user ID you gave doesn't exist.", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the user ID you gave doesn't exist.");
             return;
         }
 
         var targetGambler = await Money.GetGamblerEntityAsync(targetUser.Id, ct: ctx);
         if (targetGambler == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't juice a banned user", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't juice a banned user");
             return;
         }
 
@@ -137,7 +135,14 @@ public class SendJuiceCommand : ICommand
             $"Juice sent to {targetUser.KfUsername}", ct: ctx);
         await Money.ModifyBalanceAsync(targetGambler.Id, amount, TransactionSourceEventType.Juicer, $"Juice from {user.KfUsername}",
             gambler.Id, ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {await amount.FormatKasinoCurrencyAsync()} has been sent to {targetUser.FormatUsername()}", true);
+        // Always said in the main room. It's the only way the recipient finds out, and they're not going to see it in
+        // somebody else's direct chat with the bot
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {await amount.FormatKasinoCurrencyAsync()} has been sent to {targetUser.FormatUsername()}",
+            roomUuid: botInstance.KfClient.MainRoomUuid);
+        if (message.RoomType != RoomType.Public)
+        {
+            await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, {await amount.FormatKasinoCurrencyAsync()} sent, and announced in the main room so {targetUser.KfUsername} knows about it");
+        }
         //KasinoShop stuff --------------------------------------------------------------------------------
         if (botInstance.BotServices.KasinoShop != null)
         {
@@ -164,7 +169,6 @@ public class RakebackCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(30)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -189,7 +193,7 @@ public class RakebackCommand : ICommand
         if (wagers.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you haven't wagered since your last rakeback.", true);
+                $"{user.FormatUsername()}, you haven't wagered since your last rakeback.");
             return;
         }
 
@@ -198,12 +202,12 @@ public class RakebackCommand : ICommand
         var minimumRakeback = settings[BuiltIn.Keys.MoneyRakebackMinimumAmount].ToType<decimal>();
         if (rakeback < minimumRakeback)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your rakeback payout of {await rakeback.FormatKasinoCurrencyAsync()} is below the minimum amount of {await minimumRakeback.FormatKasinoCurrencyAsync()}", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your rakeback payout of {await rakeback.FormatKasinoCurrencyAsync()} is below the minimum amount of {await minimumRakeback.FormatKasinoCurrencyAsync()}");
             return;
         }
         await Money.ModifyBalanceAsync(gambler.Id, rakeback, TransactionSourceEventType.Rakeback, "Rakeback claimed by gambler",
             ct: ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await rakeback.FormatKasinoCurrencyAsync()} rakeback", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await rakeback.FormatKasinoCurrencyAsync()} rakeback");
     }
 }
 
@@ -221,7 +225,6 @@ public class LossbackCommand : ICommand
         Window = TimeSpan.FromSeconds(30),
         MaxInvocations = 1
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -248,7 +251,7 @@ public class LossbackCommand : ICommand
         if (wagers.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you don't have any losses to juice back.", true);
+                $"{user.FormatUsername()}, you don't have any losses to juice back.");
             return;
         }
         logger.Info($"{user.KfUsername} has {wagers.Count} wagers to lossback");
@@ -258,12 +261,12 @@ public class LossbackCommand : ICommand
         var minimumLossback = settings[BuiltIn.Keys.MoneyLossbackMinimumAmount].ToType<decimal>();
         if (lossback < minimumLossback)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your lossback payout of {await lossback.FormatKasinoCurrencyAsync()} is below the minimum amount of {await minimumLossback.FormatKasinoCurrencyAsync()}", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your lossback payout of {await lossback.FormatKasinoCurrencyAsync()} is below the minimum amount of {await minimumLossback.FormatKasinoCurrencyAsync()}");
             return;
         }
         await Money.ModifyBalanceAsync(gambler.Id, lossback, TransactionSourceEventType.Lossback, "Lossback claimed by gambler",
             ct: ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await lossback.FormatKasinoCurrencyAsync()} lossback", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await lossback.FormatKasinoCurrencyAsync()} lossback");
     }
 }
 
@@ -282,7 +285,6 @@ public class AbandonKasinoCommand : ICommand
         Window = TimeSpan.FromSeconds(60),
         MaxInvocations = 1
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -291,7 +293,7 @@ public class AbandonKasinoCommand : ICommand
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, are you sure you wish to abandon your Keno Kasino™ account?[br]" +
                                                    $"This will reset your wager statistics, balance, and temporary exclusions.[br]" +
                                                    $"You will lose all perks such as VIP levels and custom titles.[br]" +
-                                                   $"To confirm, reply with: !abandon confirm", true);
+                                                   $"To confirm, reply with: !abandon confirm");
             return;
         }
         await using var db = new ApplicationDbContext();
@@ -303,7 +305,7 @@ public class AbandonKasinoCommand : ICommand
         db.Attach(gambler);
         gambler!.State = GamblerState.Abandoned;
         await db.SaveChangesAsync(ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, Kasino account with ID {gambler.Id} has been marked as abandoned.", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, Kasino account with ID {gambler.Id} has been marked as abandoned.");
     }
 }
 
@@ -318,7 +320,6 @@ public class PocketWatchCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -330,8 +331,7 @@ public class PocketWatchCommand : ICommand
             if (chatUser == null)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, couldn't find that user in chat. They must be present in chat to look up by username.",
-                    true);
+                    $"{user.FormatUsername()}, couldn't find that user in chat. They must be present in chat to look up by username.");
                 return;
             }
             targetUser = await db.Users.FirstOrDefaultAsync(u => u.KfId == chatUser.Id, ctx);
@@ -342,18 +342,18 @@ public class PocketWatchCommand : ICommand
         }
         if (targetUser == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the user ID you gave doesn't exist.", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the user ID you gave doesn't exist.");
             return;
         }
 
         var targetGambler = await Money.GetGamblerEntityAsync(targetUser.Id, ct: ctx);
         if (targetGambler == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this user is excluded from the kasino", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this user is excluded from the kasino");
             return;
         }
 
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {targetUser.KfUsername} has {await targetGambler.Balance.FormatKasinoCurrencyAsync()}", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {targetUser.KfUsername} has {await targetGambler.Balance.FormatKasinoCurrencyAsync()}");
     }
 }
 
@@ -372,7 +372,6 @@ public class HostessCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(30)
     };
-    public bool WhisperCanInvoke => false;
 
     private static readonly string[] StaticResponses = [
         "For questions regarding your current contract please contact us at contact@bossmanjack.com",
@@ -411,7 +410,7 @@ public class HostessCommand : ICommand
         if (orKeySet.Value == null || random.NextDouble() < 0.3)
         {
             var response = StaticResponses[random.Next(0, StaticResponses.Length)];
-            await botInstance.SendChatMessageAsync(response, true);
+            await botInstance.SendChatMessageAsync(response);
             return;
         }
 
@@ -430,11 +429,11 @@ public class HostessCommand : ICommand
         if (llmResponse == null)
         {
             var fallback = StaticResponses[random.Next(0, StaticResponses.Length)];
-            await botInstance.SendChatMessageAsync(fallback, true);
+            await botInstance.SendChatMessageAsync(fallback);
             return;
         }
 
-        await botInstance.SendChatMessageAsync(llmResponse, true, ChatBot.LengthLimitBehavior.TruncateExactly);
+        await botInstance.SendChatMessageAsync(llmResponse, ChatBot.LengthLimitBehavior.TruncateExactly);
     }
 }
 
@@ -450,7 +449,6 @@ public class GetDailyDollarCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -459,7 +457,7 @@ public class GetDailyDollarCommand : ICommand
         ]);
         if (!settings[BuiltIn.Keys.KasinoDailyDollarEnabled].ToBoolean())
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, daily dollar has been disabled :(", true,
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, daily dollar has been disabled :(",
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -467,7 +465,7 @@ public class GetDailyDollarCommand : ICommand
         if (gambler!.Created.Date == DateTime.UtcNow.Date)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, new accounts cannot redeem a daily dollar", true,
+                $"{user.FormatUsername()}, new accounts cannot redeem a daily dollar",
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -482,8 +480,7 @@ public class GetDailyDollarCommand : ICommand
             {
                 var span = rolloverTime.AddDays(1) - DateTimeOffset.UtcNow;
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, your next daily dollar will be available in {span.Humanize(maxUnit: TimeUnit.Hour, minUnit: TimeUnit.Second)}",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+                    $"{user.FormatUsername()}, your next daily dollar will be available in {span.Humanize(maxUnit: TimeUnit.Hour, minUnit: TimeUnit.Second)}", autoDeleteAfter: TimeSpan.FromSeconds(15));
                 return;
             }
         }
@@ -491,7 +488,7 @@ public class GetDailyDollarCommand : ICommand
         var amount = settings[BuiltIn.Keys.KasinoDailyDollarAmount].ToType<decimal>();
         await Money.ModifyBalanceAsync(gambler!.Id, amount, TransactionSourceEventType.DailyDollar,
             "Daily dollar redemption", ct: ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you redeemed {await amount.FormatKasinoCurrencyAsync()}", true,
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you redeemed {await amount.FormatKasinoCurrencyAsync()}",
             autoDeleteAfter: TimeSpan.FromSeconds(15));
     }
 }

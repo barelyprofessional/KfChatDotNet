@@ -20,7 +20,6 @@ public class EightBallCommand : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(15)
     };
-    public bool WhisperCanInvoke => false;
 
     private static readonly string[] AnswersYes = [
         "Yes, definitely.",
@@ -116,6 +115,6 @@ public class EightBallCommand : ICommand
             _ => AnswersUncertain[random.Next(AnswersUncertain.Length)]
         };
 
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {response}", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {response}");
     }
 }

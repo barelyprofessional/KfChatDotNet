@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -41,7 +42,7 @@ public class RouletteCommand : ICommand
         Window = TimeSpan.FromSeconds(30),
         Flags = RateLimitFlags.NoAutoDeleteCooldownResponse
     };
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
 
     private IDatabase? _redisDb;
 
@@ -72,14 +73,13 @@ public class RouletteCommand : ICommand
             var gameDisabledCleanupDelay = TimeSpan.FromMilliseconds(
                 settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, roulette is currently disabled.", 
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, roulette is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
         if (!Redis.IsAvailable)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, roulette is not available at this time", true,
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, roulette is not available at this time",
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -105,8 +105,7 @@ public class RouletteCommand : ICommand
                 if (user.UserRight < UserRight.TrueAndHonest)
                 {
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, you don't have permission to cancel the roulette round.",
-                        true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                        $"{user.FormatUsername()}, you don't have permission to cancel the roulette round.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                     return;
                 }
                 await HandleCancel(botInstance, user, ctx);
@@ -118,16 +117,15 @@ public class RouletteCommand : ICommand
         if (!arguments.TryGetValue("amount", out var amountGroup) || !arguments.TryGetValue("bet", out var betGroup))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, invalid syntax. Use: !roulette <amount> <bet>",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, invalid syntax. Use: !roulette <amount> <bet>", autoDeleteAfter: TimeSpan.FromSeconds(10));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
 
         await PlaceBet(botInstance, user, amountGroup.Value, betGroup.Value.Trim(), countdownDuration, ctx);
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
     }
 
@@ -135,7 +133,7 @@ public class RouletteCommand : ICommand
         TimeSpan countdownDuration, CancellationToken ctx)
     {
         var logger = LogManager.GetCurrentClassLogger();
-        var wager = Convert.ToDecimal(amountStr);
+        var wager = Convert.ToDecimal(amountStr, CultureInfo.InvariantCulture);
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
         
         if (gambler == null)
@@ -147,8 +145,7 @@ public class RouletteCommand : ICommand
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -156,7 +153,7 @@ public class RouletteCommand : ICommand
         if (wager == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}", true,
+                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
@@ -167,8 +164,7 @@ public class RouletteCommand : ICommand
         if (betInfo == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, invalid bet. Valid bets: 0-36, red/black, odd/even, low/high, 1st12/2nd12/3rd12, col1/col2/col3",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, invalid bet. Valid bets: 0-36, red/black, odd/even, low/high, 1st12/2nd12/3rd12, col1/col2/col3", autoDeleteAfter: TimeSpan.FromSeconds(10));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -248,7 +244,7 @@ public class RouletteCommand : ICommand
             return;
         }
 
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your bet has been accepted", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your bet has been accepted", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     private async Task RunCountdown(ChatBot botInstance, TimeSpan countdownDuration)
@@ -261,7 +257,7 @@ public class RouletteCommand : ICommand
             
             // Send initial countdown message
             var initialMessage = await FormatCountdownMessage(endTime);
-            var countdownMessage = await botInstance.SendChatMessageAsync(initialMessage, true);
+            var countdownMessage = await botInstance.SendChatMessageAsync(initialMessage);
             var activeRound = await GetRound();
             
             if (activeRound != null)
@@ -295,7 +291,7 @@ public class RouletteCommand : ICommand
                 try
                 {
                     var updatedMessage = await FormatCountdownMessage(endTime);
-                    await botInstance.KfClient.EditMessageAsync(countdownMessage.ChatMessageUuid!, updatedMessage);
+                    await botInstance.KfClient.EditMessageAsync(countdownMessage.ChatMessageUuid!, updatedMessage, ct: _ct);
                     
                     var timeSinceLastUpdate = DateTimeOffset.UtcNow - lastUpdate;
                     logger.Debug($"Countdown updated (elapsed: {timeSinceLastUpdate.TotalSeconds:F1}s, remaining: {remaining.TotalSeconds:F0}s)");
@@ -424,12 +420,12 @@ public class RouletteCommand : ICommand
                                      "Watch the animation below!";
                 await botInstance.KfClient.EditMessageAsync(
                     round.CountdownMessageId, 
-                    spinningMessage);
+                    spinningMessage, ct: _ct);
             }
 
             // Post animation as a new message
             var animationMessage = $"[img]{animationUrl}[/img]";
-            await botInstance.SendChatMessageAsync(animationMessage, true);
+            await botInstance.SendChatMessageAsync(animationMessage);
 
             // Wait for animation duration before revealing results
             logger.Info($"Waiting {animationDuration} seconds for animation to complete");
@@ -494,11 +490,11 @@ public class RouletteCommand : ICommand
         {
             await botInstance.KfClient.EditMessageAsync(
                 round.CountdownMessageId,
-                cancelMessage);
+                cancelMessage, ct: _ct);
         }
         else
         {
-            await botInstance.SendChatMessageAsync(cancelMessage, true);
+            await botInstance.SendChatMessageAsync(cancelMessage);
         }
     }
 
@@ -592,7 +588,7 @@ public class RouletteCommand : ICommand
         }
 
         // Post results as a new message
-        await botInstance.SendChatMessageAsync(resultMessage, true);
+        await botInstance.SendChatMessageAsync(resultMessage);
     }
 
     private async Task HandleRefund(ChatBot botInstance, UserDbModel user, CancellationToken ctx)
@@ -601,8 +597,7 @@ public class RouletteCommand : ICommand
         if (activeRound == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, there's no active roulette round.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, there's no active roulette round.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -622,8 +617,7 @@ public class RouletteCommand : ICommand
         if (userWagers.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you don't have any active roulette bets to refund.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, you don't have any active roulette bets to refund.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -652,8 +646,7 @@ public class RouletteCommand : ICommand
         await SaveRound(activeRound);
 
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, refunded {userWagers.Count} bet(s) totaling {await totalRefund.FormatKasinoCurrencyAsync()}",
-            true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+            $"{user.FormatUsername()}, refunded {userWagers.Count} bet(s) totaling {await totalRefund.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
     }
 
     private async Task HandleCancel(ChatBot botInstance, UserDbModel user, CancellationToken ctx)
@@ -663,8 +656,7 @@ public class RouletteCommand : ICommand
         if (round == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, there's no active roulette round to cancel.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{user.FormatUsername()}, there's no active roulette round to cancel.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         await DeleteRound();
@@ -713,13 +705,11 @@ public class RouletteCommand : ICommand
 
         if (round.CountdownMessageId != null)
         {
-            await botInstance.KfClient.EditMessageAsync(
-                round.CountdownMessageId,
-                cancelMessage);
+            await botInstance.KfClient.EditMessageAsync(round.CountdownMessageId, cancelMessage, ct: ctx);
         }
         else
         {
-            await botInstance.SendChatMessageAsync(cancelMessage, true);
+            await botInstance.SendChatMessageAsync(cancelMessage);
         }
     }
 

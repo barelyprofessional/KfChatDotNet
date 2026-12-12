@@ -89,8 +89,7 @@ public class KasinoRain : IDisposable
             if (rain.Participants.Count == 0)
             {
                 await _kfChatBot.SendChatMessageAsync(
-                    $"Nobody participated in {creator.User.FormatUsername()}'s rain!",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                    $"Nobody participated in {creator.User.FormatUsername()}'s rain!", autoDeleteAfter: TimeSpan.FromSeconds(30));
                 await RemoveRainState();
                 continue;
             }
@@ -98,8 +97,7 @@ public class KasinoRain : IDisposable
             if (rain.RainAmount > creator.Balance)
             {
                 await _kfChatBot.SendChatMessageAsync(
-                    $"{creator.User.FormatUsername()} lost it all before he could bless everyone! The giveaway is canceled! :lossmanjack:",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                    $"{creator.User.FormatUsername()} lost it all before he could bless everyone! The giveaway is canceled! :lossmanjack:", autoDeleteAfter: TimeSpan.FromSeconds(30));
                 await RemoveRainState();
                 continue;
             }
@@ -134,8 +132,7 @@ public class KasinoRain : IDisposable
             await Money.ModifyBalanceAsync(creator.Id, -rain.RainAmount + failedPayoutAmount, TransactionSourceEventType.Rain,
                 $"Rained on {participantNames.Count} people", ct: _ct);
             await _kfChatBot.SendChatMessageAsync(
-                $"{creator.User.FormatUsername()} made it rain {await payout.FormatKasinoCurrencyAsync()} on {string.Join(' ', participantNames)}",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                $"{creator.User.FormatUsername()} made it rain {await payout.FormatKasinoCurrencyAsync()} on {string.Join(' ', participantNames)}", autoDeleteAfter: TimeSpan.FromSeconds(30));
             await RemoveRainState();
         }
     }

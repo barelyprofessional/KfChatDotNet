@@ -84,7 +84,7 @@ public class KasinoShop
 
     public async Task PrintBalance(GamblerDbModel gambler)
     {
-        await BotInstance.SendChatMessageAsync($"{Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync($"{Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
     
     public async Task ResetAllLoans()
@@ -103,17 +103,17 @@ public class KasinoShop
         List<decimal> differences = new() {values[0] - DefaultHouseEdgeModifier, values[1] - DefaultHouseEdgeModifier, values[2] - DefaultHouseEdgeModifier };
         if (DefaultHouseEdgeModifier == 1.02m)
         {
-            await BotInstance.SendChatMessageAsync("The switch was flipped twice.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync("The switch was flipped twice.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         else if (DefaultHouseEdgeModifier == -0.9m)
         {
-            await BotInstance.SendChatMessageAsync("The switch was flipped once.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync("The switch was flipped once.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         else if (DefaultHouseEdgeModifier == 0)
         {
-            await BotInstance.SendChatMessageAsync("The button is pressed.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync("The button is pressed.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         
@@ -148,7 +148,7 @@ public class KasinoShop
             }
             differences = new() {values[0] - DefaultHouseEdgeModifier, values[1] - DefaultHouseEdgeModifier, values[2] - DefaultHouseEdgeModifier };
         }
-        await BotInstance.SendChatMessageAsync(str, true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync(str, autoDeleteAfter: TimeSpan.FromSeconds(10));
 
         (int i, decimal d) LowestDifferenceIndex(List<decimal> diffs)
         {
@@ -187,15 +187,15 @@ public class KasinoShop
         switch (type)
         {
             case Rigging.Lever:
-                await BotInstance.SendChatMessageAsync("A lever was pulled.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync("A lever was pulled.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 await Task.Delay(TimeSpan.FromMinutes(5));
-                await BotInstance.SendChatMessageAsync("A lever returned to its original position.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync("A lever returned to its original position.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;
             case Rigging.Keypad:
                 if (num == -1) throw new Exception("Invalid number passed into keypad");
                 DefaultHouseEdgeModifier = num;
                 difference = DefaultHouseEdgeModifier - oldDefault;
-                await BotInstance.SendChatMessageAsync("Keypad value accepted.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync("Keypad value accepted.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;
             case Rigging.Switch:
                 if (DefaultHouseEdgeModifier != -0.9m)
@@ -204,7 +204,7 @@ public class KasinoShop
                 }
                 else DefaultHouseEdgeModifier = 1.02m;
                 difference = DefaultHouseEdgeModifier - oldDefault;
-                await BotInstance.SendChatMessageAsync("A switch was flipped.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync("A switch was flipped.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;
             case Rigging.Button:
                 DefaultHouseEdgeModifier = 0;
@@ -270,7 +270,7 @@ public class KasinoShop
             if (Gambler_Profiles[gambler.User.KfId].Balance()[0] < amount)
             {
                 await BotInstance.SendChatMessageAsync(
-                    $"{gambler.User.FormatUsername()}, you can't afford to buy {await amount.FormatKasinoCurrencyAsync()} worth of {drugs[drug]}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                    $"{gambler.User.FormatUsername()}, you can't afford to buy {await amount.FormatKasinoCurrencyAsync()} worth of {drugs[drug]}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
         }
@@ -278,7 +278,7 @@ public class KasinoShop
         {
             if (Gambler_Profiles[gambler.User.KfId].FloorNugs < amount)
             {
-                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you only have {Gambler_Profiles[gambler.User.KfId].FloorNugs} floor nugs, so that's all you could smoke right now.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you only have {Gambler_Profiles[gambler.User.KfId].FloorNugs} floor nugs, so that's all you could smoke right now.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 amount = Gambler_Profiles[gambler.User.KfId].FloorNugs;
             }
         }
@@ -307,19 +307,19 @@ public class KasinoShop
         var targetUser = await db.Users.FirstOrDefaultAsync(u => u.KfId == receiverKfId);
         if (targetUser == null)
         {
-            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, user with KF ID {receiverKfId} not found.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, user with KF ID {receiverKfId} not found.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return false;
         }
         if (!Gambler_Profiles[receiverKfId].IsLoanable)
         {
             await BotInstance.SendChatMessageAsync(
-                $"{sender.FormatUsername()}, {targetUser.FormatUsername()} is not loanable, they need to beg for a loan first.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{sender.FormatUsername()}, {targetUser.FormatUsername()} is not loanable, they need to beg for a loan first.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return false;
         }
         //check if the loaner has enough crypto to send loan
         if (Gambler_Profiles[sender.KfId].Balance()[1] < amount)
         {
-            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, you don't have enough krypto to loan {targetUser.FormatUsername()}. {amount}. {await Gambler_Profiles[sender.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, you don't have enough krypto to loan {targetUser.FormatUsername()}. {amount}. {await Gambler_Profiles[sender.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return false;
         }
         
@@ -337,7 +337,7 @@ public class KasinoShop
         var targetgambler = await gamblerdb.Gamblers.FirstOrDefaultAsync(g => g.User.KfId == Gambler_Profiles[receiverKfId].GamblerId);
         if (targetgambler == null)
         {
-            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, gambler profile for user with KF ID {receiverKfId} not found.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{sender.FormatUsername()}, gambler profile for user with KF ID {receiverKfId} not found.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return false;
         }
         //public Loan(decimal amount, int payableToGambler, int payableToKf, int recieverGambler, int recieverKf, int Id)
@@ -371,7 +371,7 @@ public class KasinoShop
         if (type < 0 || type > smashTypes.Length - 1)
         {
             await BotInstance.SendChatMessageAsync(
-                $"{gambler.User.FormatUsername()}, invalid smashable type. 1 - {smashTypes.Length}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{gambler.User.FormatUsername()}, invalid smashable type. 1 - {smashTypes.Length}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         if (Gambler_Profiles[gambler.User.KfId].Balance()[1] < 10000)
@@ -455,7 +455,7 @@ public class KasinoShop
     {
         var user = gambler.User;
         string message = $"{user.FormatUsername()}";
-        var msg = await BotInstance.SendChatMessageAsync($"{message}", true);
+        var msg = await BotInstance.SendChatMessageAsync($"{message}");
         await BotInstance.WaitForChatMessageAsync(msg);
         if (Gambler_Profiles[user.KfId].Loans.Count == 0)
         {
@@ -488,7 +488,7 @@ public class KasinoShop
         int kfId = gambler.User.KfId;
         if (amount > gambler.Balance)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have enough to withdraw {await amount.FormatKasinoCurrencyAsync()}. Balance: {await gambler.Balance.FormatKasinoCurrencyAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have enough to withdraw {await amount.FormatKasinoCurrencyAsync()}. Balance: {await gambler.Balance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -496,8 +496,7 @@ public class KasinoShop
         var newBalance = await Money.ModifyBalanceAsync(gambler.Id, amount, TransactionSourceEventType.Withdraw);
         await SaveProfiles();
         await BotInstance.SendChatMessageAsync(
-            $"{gambler.User.FormatUsername()}, you withdrew {await amount.FormatKasinoCurrencyAsync()} to your krypto balance. Kasino Balance: {await newBalance.FormatKasinoCurrencyAsync()} | {await Gambler_Profiles[kfId].FormatBalanceAsync()}",
-            true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{gambler.User.FormatUsername()}, you withdrew {await amount.FormatKasinoCurrencyAsync()} to your krypto balance. Kasino Balance: {await newBalance.FormatKasinoCurrencyAsync()} | {await Gambler_Profiles[kfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
         
     }
 
@@ -514,8 +513,7 @@ public class KasinoShop
         Gambler_Profiles[kfId].Deposit(amount);
         await SaveProfiles();
         await BotInstance.SendChatMessageAsync(
-            $"{gambler.User.FormatUsername()}, you deposited {await amount.FormatKasinoCurrencyAsync()} to your kasino balance. Kasino Balance: {await newBalance.FormatKasinoCurrencyAsync()} | {await Gambler_Profiles[kfId].FormatBalanceAsync()}",
-            true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{gambler.User.FormatUsername()}, you deposited {await amount.FormatKasinoCurrencyAsync()} to your kasino balance. Kasino Balance: {await newBalance.FormatKasinoCurrencyAsync()} | {await Gambler_Profiles[kfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
 
     }
 
@@ -524,13 +522,13 @@ public class KasinoShop
         if (amount > Gambler_Profiles[gambler.User.KfId].Balance()[1])
         {
             await BotInstance.SendChatMessageAsync(
-                $"{gambler.User.FormatUsername()}, you can't afford this investment. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{gambler.User.FormatUsername()}, you can't afford this investment. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
         if (item < 1 || item > 3)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, invalid investment choice. 1 - gold, 2 - silver, 3 - house.",true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, invalid investment choice. 1 - gold, 2 - silver, 3 - house.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -568,7 +566,7 @@ public class KasinoShop
             if (asset is Car c)
             {
                 await BotInstance.SendChatMessageAsync(
-                    $"{gambler.User.FormatUsername()}, you can't buy a car you already have one: {c}.", true,
+                    $"{gambler.User.FormatUsername()}, you can't buy a car you already have one: {c}.",
                     autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
@@ -576,7 +574,7 @@ public class KasinoShop
         var car = DefaultCars.ElementAt(carId).Value;
         car.SetId(gambler);
         Gambler_Profiles[gambler.User.KfId].Assets.Add(car.Id, car);
-        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you bought {car}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you bought {car}", autoDeleteAfter: TimeSpan.FromSeconds(10));
         await SaveProfiles();
     }
 
@@ -601,7 +599,7 @@ public class KasinoShop
 
         if (!hasCar)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a car to get a job with.", true, autoDeleteAfter:TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a car to get a job with.", autoDeleteAfter:TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -621,7 +619,7 @@ public class KasinoShop
         {
             Gambler_Profiles[gambler.User.KfId].SponsorWagerLock = new decimal[] { 0, 0 };
             await BotInstance.SendChatMessageAsync(
-                $"{gambler.User.FormatUsername()}, you have reached the wager requirement for your sponsorship!", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{gambler.User.FormatUsername()}, you have reached the wager requirement for your sponsorship!", autoDeleteAfter: TimeSpan.FromSeconds(10));
         }
         await SaveProfiles();
     }
@@ -640,7 +638,7 @@ public class KasinoShop
         if (Gambler_Profiles[gambler.User.KfId].Balance()[1] < amount)
         {
             await BotInstance.SendChatMessageAsync(
-                $"{gambler.User.FormatUsername()}, you don't have enough krypto to stake {await amount.FormatKasinoCurrencyAsync()}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}",true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                $"{gambler.User.FormatUsername()}, you don't have enough krypto to stake {await amount.FormatKasinoCurrencyAsync()}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
@@ -658,13 +656,13 @@ public class KasinoShop
     {
         if (Gambler_Profiles[gambler.User.KfId].IsSponsored)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you are already sponsored.", true,
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you are already sponsored.",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         Gambler_Profiles[gambler.User.KfId].IsSponsored = true;
         await BotInstance.SendChatMessageAsync(
-            $"{gambler.User.FormatUsername()}, you are now sponsored! You can claim your bonus every day with !sponsor bonus", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{gambler.User.FormatUsername()}, you are now sponsored! You can claim your bonus every day with !sponsor bonus", autoDeleteAfter: TimeSpan.FromSeconds(10));
         await SaveProfiles();
     }
 
@@ -672,7 +670,7 @@ public class KasinoShop
     {
         Gambler_Profiles[gambler.User.KfId].IsSponsored = false;
         await BotInstance.SendChatMessageAsync(
-            $"{gambler.User.FormatUsername()}, you are no longer sponsored!", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{gambler.User.FormatUsername()}, you are no longer sponsored!", autoDeleteAfter: TimeSpan.FromSeconds(10));
         await SaveProfiles();
     }
 
@@ -703,13 +701,13 @@ public class KasinoShop
         }
         if (stakeCounter == 0)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a stake to unstake.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a stake to unstake.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
         if (!validId)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a stake with that ID.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have a stake with that ID.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         
@@ -742,7 +740,7 @@ public class KasinoShop
 
             if (!success)
             {
-                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have any stakes that are ready to be unstaked.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have any stakes that are ready to be unstaked.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
         }
@@ -812,8 +810,8 @@ public class KasinoShop
                                 stake = ((Investment)Gambler_Profiles[gambler.User.KfId].Assets[assetId]);
                                 Gambler_Profiles[gambler.User.KfId].ModifyBalance(amount);
                                 amount = 0;
-                                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, partially unstaked {stake}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
-                                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, successfully unstaked {await originalAmount.FormatKasinoCurrencyAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, partially unstaked {stake}. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, successfully unstaked {await originalAmount.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                                 break;
                             }
                         }
@@ -836,7 +834,7 @@ public class KasinoShop
     {
         if (!Gambler_Profiles[gambler.User.KfId].Assets.ContainsKey(assetId))
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have any assets with id {assetId}.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have any assets with id {assetId}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         var asset = Gambler_Profiles[gambler.User.KfId].Assets[assetId];
@@ -849,7 +847,7 @@ public class KasinoShop
                     cooldown = (DateTime.UtcNow - inv.acquired).Days;
                     if (cooldown < 5)
                     {
-                        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you can't sell your {inv.investment_type} investment yet, It's been less than 5 days since you bought it. {cooldown} days until it arrives.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you can't sell your {inv.investment_type} investment yet, It's been less than 5 days since you bought it. {cooldown} days until it arrives.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                         return;
                     }
 
@@ -858,7 +856,7 @@ public class KasinoShop
                     cooldown = (DateTime.UtcNow - inv.acquired).Days;
                     if (cooldown < 7)
                     {
-                        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you can't sell your Stake yet, {7-cooldown} days until it unlocks.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                        await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you can't sell your Stake yet, {7-cooldown} days until it unlocks.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                         return;
                     }
 
@@ -867,7 +865,7 @@ public class KasinoShop
         }
         else if (asset is Smashable smash)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, nobody wants to buy your shitty {smash}.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, nobody wants to buy your shitty {smash}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         
@@ -887,7 +885,7 @@ public class KasinoShop
         var skin = BotInstance.BotServices.KasinoShop!.Gambler_Profiles[gambler.User.KfId].sMarket.GetSkins(gambler)[num];
         if (BotInstance.BotServices.KasinoShop!.Gambler_Profiles[gambler.User.KfId].Balance()[1] < skin.originalValue)
         {
-            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have enough krypto to buy this skin. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have enough krypto to buy this skin. {await Gambler_Profiles[gambler.User.KfId].FormatBalanceAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         BotInstance.BotServices.KasinoShop!.Gambler_Profiles[gambler.User.KfId].ModifyBalance(-skin.originalValue);
@@ -905,7 +903,7 @@ public class KasinoShop
         {
             str += $"{i + 1}: {skins[i]}[br]";
         }
-        await BotInstance.SendChatMessageAsync(str, true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+        await BotInstance.SendChatMessageAsync(str, autoDeleteAfter: TimeSpan.FromSeconds(15));
     }
 
 
@@ -919,7 +917,7 @@ public class KasinoShop
             str += $"{counter}: {shoe}[br]";
             counter++;
         }
-        await BotInstance.SendChatMessageAsync(str, true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+        await BotInstance.SendChatMessageAsync(str, autoDeleteAfter: TimeSpan.FromSeconds(15));
     }
     public async Task ProcessShoePurchase(GamblerDbModel gambler, int num)
     {
@@ -973,7 +971,7 @@ public class KasinoShop
     public async Task PrintRtp(GamblerDbModel gambler)
     {
         var rtp = Gambler_Profiles[gambler.User.KfId].Tracker.GetRtp();
-        await BotInstance.SendChatMessageAsync(rtp, true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync(rtp, autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task PrintAssets(GamblerDbModel gambler)
@@ -988,7 +986,7 @@ public class KasinoShop
             hasAssets = true;
         }
         if (!hasAssets) str = $"{gambler.User.FormatUsername()}, you don't have any assets.";
-        await BotInstance.SendChatMessageAsync(str, true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync(str, autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task PrintInvestments(GamblerDbModel gambler)
@@ -1006,12 +1004,12 @@ public class KasinoShop
             }
         }
         if (!hasInvestments) str = $"{gambler.User.FormatUsername()}, you don't have any investments.";
-        await BotInstance.SendChatMessageAsync(str, true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync(str, autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
     
     public async Task CreateProfile(GamblerDbModel gambler)
     {
-        await BotInstance.SendChatMessageAsync($"Creating profile for {gambler.User.FormatUsername()}...", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await BotInstance.SendChatMessageAsync($"Creating profile for {gambler.User.FormatUsername()}...", autoDeleteAfter: TimeSpan.FromSeconds(10));
         if (Gambler_Profiles.ContainsKey(gambler.User.KfId))
         {
             throw new Exception("Attempted to create a new profile for someone who seems to already have a profile?");
@@ -1110,10 +1108,10 @@ public class KasinoShop
             
             
             await BotInstance.KfClient.EditMessageAsync(msg.ChatMessageUuid,
-                $"{user.FormatUsername()}, nobody wanted to give you a loan. !beg to continue begging for a loan.");
+                $"{user.FormatUsername()}, nobody wanted to give you a loan. !beg to continue begging for a loan.", ct: bToken);
             IsLoanable = false;
-            await Task.Delay(TimeSpan.FromSeconds(10));
-            await BotInstance.KfClient.DeleteMessageAsync(msg.ChatMessageUuid);
+            await Task.Delay(TimeSpan.FromSeconds(10), bToken);
+            await BotInstance.KfClient.DeleteMessageAsync(msg.ChatMessageUuid, ct: bToken);
             
         }
 
@@ -1139,15 +1137,15 @@ public class KasinoShop
         }
         public decimal[] Balance()
         {
-            return new decimal[] {CryptoBalance, CryptoBalance - OutstandingLoanBalance};
+            return [CryptoBalance, CryptoBalance - OutstandingLoanBalance];
         }
         public async Task SmokeCrack()
         {
             CancellationToken cToken = CrackToken.Token;
             if (IsCracked || IsInWithdrawal)
             {
-                CrackToken.Cancel();
-                await Task.Delay(TimeSpan.FromSeconds(5));
+                await CrackToken.CancelAsync();
+                await Task.Delay(TimeSpan.FromSeconds(5), cToken);
             }
             LastSmokedCrack = DateTime.UtcNow;
             IsCracked = true;
@@ -1157,7 +1155,7 @@ public class KasinoShop
 
             for (int i = 0; i < CrackTimer.Seconds/5; i++)
             {
-                await Task.Delay(TimeSpan.FromSeconds(5));
+                await Task.Delay(TimeSpan.FromSeconds(5), cToken);
                 CrackTimer -= TimeSpan.FromSeconds(5);
                 if (cToken.IsCancellationRequested)
                 {
@@ -1172,7 +1170,7 @@ public class KasinoShop
             HouseEdgeModifier -= (decimal)(.06 * CrackCounter);
             for (int i = 0; i < CrackCounter*100; i++)
             {
-                await Task.Delay(TimeSpan.FromSeconds(5));
+                await Task.Delay(TimeSpan.FromSeconds(5), cToken);
                 if (cToken.IsCancellationRequested)
                 {
                     //if you smoke crack while in withdraw, get the basic benefits of crack back but do not reset crackcounter
@@ -1193,7 +1191,8 @@ public class KasinoShop
             CancellationToken cToken = CrackToken.Token;
             if (IsWeeded)
             {
-                WeedToken.Cancel();
+                await WeedToken.CancelAsync();
+                // ReSharper disable MethodSupportsCancellation
                 await Task.Delay(TimeSpan.FromSeconds(5)); 
             }
             IsWeeded = true;
@@ -1217,6 +1216,7 @@ public class KasinoShop
                 
             }
             await Task.Delay(buffLength);
+            // ReSharper restore MethodSupportsCancellation
             if (HouseEdgeModifier > 0) HouseEdgeModifier -= (decimal)0.01;
             IsWeeded = false;
 
@@ -1260,7 +1260,7 @@ public class KasinoShop
                 int num = Money.GetRandomNumber(gambler, 0, 100);
                 if (physicalAssetIds.Count == 0 || num < 90)
                 {
-                    await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have anything to smash.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                    await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you don't have anything to smash.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                     return;
                 }
                 
@@ -1279,7 +1279,7 @@ public class KasinoShop
                 {
                     inv.Smash();
                 }
-                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you smashed {Assets[assetId]}.", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await BotInstance.SendChatMessageAsync($"{gambler.User.FormatUsername()}, you smashed {Assets[assetId]}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 foreach (var lKey in Loans.Keys)
                 {
                     Loans[lKey].ProcessSmash(ID, BotInstance);
@@ -1665,7 +1665,7 @@ public class KasinoShop
             {
                 BotInstance.BotServices.KasinoShop!.Gambler_Profiles[gambler.User.KfId].Assets.Remove(Id);
                 await BotInstance.SendChatMessageAsync(
-                    $"{gambler.User.FormatUsername()} totalled their car on the way home from work.", true,
+                    $"{gambler.User.FormatUsername()} totalled their car on the way home from work.",
                     autoDeleteAfter: TimeSpan.FromSeconds(10));
             }
             

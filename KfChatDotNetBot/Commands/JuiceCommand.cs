@@ -16,7 +16,6 @@ public class JuiceStatsCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         int top;
@@ -25,7 +24,7 @@ public class JuiceStatsCommand : ICommand
             top = Convert.ToInt32(argument.Value);
             if (top > 10)
             {
-                await botInstance.SendChatMessageAsync($"'{top}' exceeds the limit on the amount of leeches you can return", true);
+                await botInstance.SendChatMessageAsync($"'{top}' exceeds the limit on the amount of leeches you can return");
                 return;
             }
         }
@@ -51,6 +50,6 @@ public class JuiceStatsCommand : ICommand
             msg += $"[b]{i}.[/b] {leech.User} with {leech.Amount:C0} juiced; ";
         }
 
-        await botInstance.SendChatMessageAsync(msg.TrimEnd().TrimEnd(';'), true);
+        await botInstance.SendChatMessageAsync(msg.TrimEnd().TrimEnd(';'));
     }
 }

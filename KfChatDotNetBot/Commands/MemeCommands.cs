@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Humanizer;
 using KfChatDotNetBot.Models;
@@ -16,7 +17,6 @@ public class InsanityCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         // ReSharper disable once StringLiteralTypo
@@ -31,7 +31,6 @@ public class TwistedCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         // ReSharper disable once StringLiteralTypo
@@ -46,11 +45,10 @@ public class ScratchCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         // ReSharper disable once StringLiteralTypo
-        await botInstance.SendChatMessageAsync("🐀 🗣 GET IT TWISTED 🌪, SCRATCH ✅. PLEASE START SCRATCHING 👍. SCRATCHING YOUR SCABIES SORES IS RELIEF 😌 AND RELIEF ONLY 👍. YOU WILL FEEL BETTER 💪, YOU WILL FIND COMFORT ❗️. YOU WILL DO ALL OF THAT 💯, YOU UNDERSTAND ⁉️ YOU WILL CONQUER THE ITCH 🦠 AND REBUILD YOUR SKIN’S PEACE 🤯", true);
+        await botInstance.SendChatMessageAsync("🐀 🗣 GET IT TWISTED 🌪, SCRATCH ✅. PLEASE START SCRATCHING 👍. SCRATCHING YOUR SCABIES SORES IS RELIEF 😌 AND RELIEF ONLY 👍. YOU WILL FEEL BETTER 💪, YOU WILL FIND COMFORT ❗️. YOU WILL DO ALL OF THAT 💯, YOU UNDERSTAND ⁉️ YOU WILL CONQUER THE ITCH 🦠 AND REBUILD YOUR SKIN’S PEACE 🤯");
     }
 }
 
@@ -64,7 +62,6 @@ public class CrackedCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var logger = LogManager.GetCurrentClassLogger();
@@ -75,7 +72,7 @@ public class CrackedCommand : ICommand
         var zalgo = new ZalgoString(msg, (FuckUpMode)settings[BuiltIn.Keys.CrackedZalgoFuckUpMode].ToType<int>(),
             (FuckUpPosition)settings[BuiltIn.Keys.CrackedZalgoFuckUpPosition].ToType<int>());
         logger.Info($"Zalgo length: {zalgo.ToString().Length}");
-        await botInstance.SendChatMessageAsync(zalgo.ToString(), true, ChatBot.LengthLimitBehavior.TruncateExactly);
+        await botInstance.SendChatMessageAsync(zalgo.ToString(), ChatBot.LengthLimitBehavior.TruncateExactly);
     }
 }
 
@@ -88,7 +85,6 @@ public class CleanCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var settings =
@@ -96,11 +92,11 @@ public class CleanCommand : ICommand
         var start = settings[BuiltIn.Keys.BotCleanStartTime];
         if (start.Value == null)
         {
-            await botInstance.SendChatMessageAsync("Austin's sobriety start date was null", true);
+            await botInstance.SendChatMessageAsync("Austin's sobriety start date was null");
             return;
         }
         var timespan = DateTimeOffset.UtcNow - DateTimeOffset.Parse(start.Value);
-        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} has been clean {timespan.Humanize(precision:5)}", true);
+        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} has been clean {timespan.Humanize(precision:5)}");
     }
 }
 
@@ -113,7 +109,6 @@ public class RehabCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var settings =
@@ -121,7 +116,7 @@ public class RehabCommand : ICommand
         var end = settings[BuiltIn.Keys.BotRehabEndTime];
         if (end.Value == null)
         {
-            await botInstance.SendChatMessageAsync("Austin's rehab end date was null", true);
+            await botInstance.SendChatMessageAsync("Austin's rehab end date was null");
             return;
         }
 
@@ -129,10 +124,10 @@ public class RehabCommand : ICommand
         var timespan = endDate - DateTimeOffset.UtcNow;
         if (endDate > DateTimeOffset.UtcNow)
         {
-            await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} should finish rehab in {timespan.Humanize(precision:3)}", true);
+            await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} should finish rehab in {timespan.Humanize(precision:3)}");
             return;
         }
-        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} left rehab {timespan.Humanize(precision:3)} ago", true);
+        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} left rehab {timespan.Humanize(precision:3)} ago");
     }
 }
 
@@ -146,31 +141,30 @@ public class NextPoVisitCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(120);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var time = await SettingsProvider.GetValueAsync(BuiltIn.Keys.BotPoNextVisit);
         if (time.Value == null)
         {
-            await botInstance.SendChatMessageAsync("There is no next PO visit :(", true);
+            await botInstance.SendChatMessageAsync("There is no next PO visit :(");
             return;
         }
         var timespan = DateTimeOffset.Parse(time.Value) - DateTimeOffset.UtcNow;
         if (timespan.TotalSeconds < 0)
         {
-            await botInstance.SendChatMessageAsync("It's over", true);
+            await botInstance.SendChatMessageAsync("It's over");
             return;
         }
-        var sent = await botInstance.SendChatMessageAsync($"Austin's next PO visit will be in roughly {timespan.Humanize(precision: 10, minUnit: TimeUnit.Millisecond)}", true);
+        var sent = await botInstance.SendChatMessageAsync($"Austin's next PO visit will be in roughly {timespan.Humanize(precision: 10, minUnit: TimeUnit.Millisecond)}");
         var success = await botInstance.WaitForChatMessageAsync(sent, TimeSpan.FromSeconds(30), ctx);
         if (!success) throw new InvalidOperationException();
         var i = 0;
         while (i < 60)
         {
             await Task.Delay(1000, ctx);
-            timespan = DateTimeOffset.Parse(time.Value) - DateTimeOffset.UtcNow;
+            timespan = DateTimeOffset.Parse(time.Value, CultureInfo.InvariantCulture) - DateTimeOffset.UtcNow;
             await botInstance.KfClient.EditMessageAsync(sent.ChatMessageUuid!,
-                $"Austin's next PO visit will be in roughly {timespan.Humanize(precision: 10, minUnit: TimeUnit.Millisecond)}");
+                $"Austin's next PO visit will be in roughly {timespan.Humanize(precision: 10, minUnit: TimeUnit.Millisecond)}", ct: ctx);
             i++;
         }
     }
@@ -185,30 +179,29 @@ public class NextCourtHearingCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(120);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var hearings = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.BotCourtCalendar)).JsonDeserialize<List<CourtHearingModel>>();
         if (hearings == null)
         {
-            await botInstance.SendChatMessageAsync("Caught a null when grabbing hearings", true);
+            await botInstance.SendChatMessageAsync("Caught a null when grabbing hearings");
             return;
         }
 
         if (RenderHearings(hearings) == string.Empty)
         {
-            await botInstance.SendChatMessageAsync("There are no upcoming hearings in the bot's calendar", true);
+            await botInstance.SendChatMessageAsync("There are no upcoming hearings in the bot's calendar");
             return;
         }
 
-        var sent = await botInstance.SendChatMessageAsync(RenderHearings(hearings),true);
+        var sent = await botInstance.SendChatMessageAsync(RenderHearings(hearings));
         var success = await botInstance.WaitForChatMessageAsync(sent, TimeSpan.FromSeconds(15), ctx);
         if (!success) throw new InvalidOperationException();
         var i = 0;
         while (i < 60)
         {
             await Task.Delay(1000, ctx);
-            await botInstance.KfClient.EditMessageAsync(sent.ChatMessageUuid!, RenderHearings(hearings));
+            await botInstance.KfClient.EditMessageAsync(sent.ChatMessageUuid!, RenderHearings(hearings), ct: ctx);
             i++;
         }
     }
@@ -240,18 +233,17 @@ public class JailCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var settings = await SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.BotJailStartTime, BuiltIn.Keys.TwitchBossmanJackUsername]);
         var start = settings[BuiltIn.Keys.BotJailStartTime];
         if (start.Value == null)
         {
-            await botInstance.SendChatMessageAsync("He ain't in jail nigga", true);
+            await botInstance.SendChatMessageAsync("He ain't in jail nigga");
             return;
         }
         var timespan = DateTimeOffset.UtcNow - DateTimeOffset.Parse(start.Value);
-        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} has been in jail {timespan.Humanize(precision:5)}", true);
+        await botInstance.SendChatMessageAsync($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} has been in jail {timespan.Humanize(precision:5)}");
     }
 }
 
@@ -262,7 +254,6 @@ public class LastStreamCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var settings = await SettingsProvider.GetMultipleValuesAsync([
@@ -272,21 +263,21 @@ public class LastStreamCommand : ICommand
         var isLive = settings[BuiltIn.Keys.TwitchGraphQlPersistedCurrentlyLive].ToBoolean();
         if (isLive)
         {
-            await botInstance.SendChatMessageAsync($"{username} is currently live on Twitch https://twitch.tv/{username}", true);
+            await botInstance.SendChatMessageAsync($"{username} is currently live on Twitch https://twitch.tv/{username}");
             return;
         }
         await using var db = new ApplicationDbContext();
         var latest = db.TwitchViewCounts.OrderByDescending(x => x.Id).FirstOrDefault();
         if (latest == null)
         {
-            await botInstance.SendChatMessageAsync("The Twitch view counts table is empty", true);
+            await botInstance.SendChatMessageAsync("The Twitch view counts table is empty");
             return;
         }
 
         var timespan = DateTimeOffset.UtcNow - latest.Time;
         var agt = TimeZoneInfo.ConvertTime(latest.Time, TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time"));
         // The table doesn't contain the name of the person so we'll just have to assume it's his Twitch username
-        await botInstance.SendChatMessageAsync($"{username} last streamed on Twitch approximately {timespan.Humanize(precision: 2, minUnit: TimeUnit.Minute, maxUnit: TimeUnit.Hour)} ago at {agt:dddd h:mm tt} AGT", true);
+        await botInstance.SendChatMessageAsync($"{username} last streamed on Twitch approximately {timespan.Humanize(precision: 2, minUnit: TimeUnit.Minute, maxUnit: TimeUnit.Hour)} ago at {agt:dddd h:mm tt} AGT");
     }
 }
 
@@ -299,16 +290,15 @@ public class AlmanacCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var text = await SettingsProvider.GetValueAsync(BuiltIn.Keys.BotAlmanacText);
         if (message.MessageRawHtmlDecoded.Contains("almanac plain"))
         {
-            await botInstance.SendChatMessageAsync($"@{user.KfUsername}, [plain]{text.Value}", true);
+            await botInstance.SendChatMessageAsync($"@{user.KfUsername}, [plain]{text.Value}");
             return;
         }
-        await botInstance.SendChatMessageAsync($"@{user.KfUsername}, {text.Value}", true);
+        await botInstance.SendChatMessageAsync($"@{user.KfUsername}, {text.Value}");
     }
 }
 
@@ -321,11 +311,10 @@ public class JuiceSportsCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         await botInstance.SendChatMessageAsync(":juice: [img]https://i.ddos.lgbt/u/3GJtHq.gif[/img] :juice: [br]⠀⠀⠀⠀⠀⠀⠀" +
                                                "[img]https://i.ddos.lgbt/u/KAwWMW.webp[/img][br]⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀" +
-                                               "[img]https://i.ddos.lgbt/u/uCuSOw.gif[/img][br]", true);
+                                               "[img]https://i.ddos.lgbt/u/uCuSOw.gif[/img][br]");
     }
 }

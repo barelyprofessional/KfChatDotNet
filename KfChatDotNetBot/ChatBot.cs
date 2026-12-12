@@ -15,12 +15,6 @@ namespace KfChatDotNetBot;
 
 public class ChatBot
 {
-    /// <summary>
-    /// Everything to do with whispers is marked [Obsolete] with this message so the compiler points out each usage
-    /// </summary>
-    public const string WhispersGoneMessage =
-        "Ephyra-Chat has no whispers. This does nothing now and is only still here so its usages can be found and cleaned up.";
-
     internal readonly EphyraClient KfClient;
     private readonly Logger _logger = LogManager.GetCurrentClassLogger();
     // Oh no it's an ever expanding list that may never get cleaned up!
@@ -31,7 +25,6 @@ public class ChatBot
     private readonly CancellationToken _cancellationToken = new();
     private readonly BotCommands _botCommands;
     public readonly List<SentMessageTrackerModel> SentMessages = [];
-    internal bool GambaSeshPresent;
     internal readonly BotServices BotServices;
     private Task _kfChatWatchdog;
     private KfTokenService _kfTokenService;
@@ -47,9 +40,17 @@ public class ChatBot
     private readonly Lock _currentUsersLock = new();
     private HomoglyphSearch? _homoglyphSearch;
     /// <summary>
-    /// UUID of the room the bot lives in (KiwiFarms.RoomUuid). Null if it hasn't been configured
+    /// UUID of the room the bot lives in (KiwiFarms.RoomUuid), the main public one. Null if it hasn't been configured.
+    /// Also on the chat client as KfClient.MainRoomUuid. Pass it as roomUuid to SendChatMessageAsync to announce
+    /// something to everybody from a command that was invoked in a direct or group chat
     /// </summary>
     internal readonly string? RoomUuid;
+    // The room replies go to while a command invoked there is running, see ReplyIn. Null means the main room
+    private static readonly AsyncLocal<string?> AmbientReplyRoom = new();
+    // How long to give the chat to let us (back) into a direct or group chat before giving up on a message for it
+    private static readonly TimeSpan SideRoomJoinTimeout = TimeSpan.FromSeconds(10);
+    // KiwiFarms.SideRoomsEnabled as it was at startup: whether commands are taken in direct and group chats
+    private readonly bool _sideRoomsEnabled;
     // Principal UUID -> user, for everyone whose forum ID we've managed to work out
     private readonly Dictionary<string, UserModel> _knownUsers = new(StringComparer.OrdinalIgnoreCase);
     // Principal UUID -> when a whois for them last came up empty, so we don't hammer the forum over the same person
@@ -67,7 +68,7 @@ public class ChatBot
         _kfDeadBotDetection = KfDeadBotDetectionTask();
         var settings = SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KiwiFarmsChatEndpoint, BuiltIn.Keys.KiwiFarmsDomain,
-            BuiltIn.Keys.KiwiFarmsProxy, BuiltIn.Keys.KiwiFarmsRoomUuid]).Result;
+            BuiltIn.Keys.KiwiFarmsProxy, BuiltIn.Keys.KiwiFarmsRoomUuid, BuiltIn.Keys.KiwiFarmsSideRoomsEnabled]).Result;
 
         var domain = settings[BuiltIn.Keys.KiwiFarmsDomain].Value ?? throw new InvalidOperationException($"{BuiltIn.Keys.KiwiFarmsDomain} cannot be null");
         _kfTokenService = new KfTokenService(domain, settings[BuiltIn.Keys.KiwiFarmsProxy].Value, _cancellationToken);
@@ -85,6 +86,7 @@ public class ChatBot
             }
         }
 
+        _sideRoomsEnabled = settings[BuiltIn.Keys.KiwiFarmsSideRoomsEnabled].ToBoolean();
         KfClient = new EphyraClient(new EphyraClientConfigModel
         {
             ChatEndpoint = new Uri(settings[BuiltIn.Keys.KiwiFarmsChatEndpoint].Value ?? throw new InvalidOperationException($"{BuiltIn.Keys.KiwiFarmsChatEndpoint} cannot be null")),
@@ -93,10 +95,16 @@ public class ChatBot
             Cookies = _kfTokenService.GetCookies(),
             CookieDomain = domain,
             Proxy = settings[BuiltIn.Keys.KiwiFarmsProxy].Value,
+            // The room the bot lives in. The client keeps it joined (including after reconnects) and anything that
+            // needs to announce something to everybody can get at it through KfClient.MainRoomUuid
+            MainRoomUuid = settings[BuiltIn.Keys.KiwiFarmsRoomUuid].Value,
+            // Direct and group chats. With this on the client subscribes to one of ours the moment somebody posts in
+            // it, so those messages turn up in OnKfChatMessage like any other
+            FollowSideRooms = _sideRoomsEnabled,
             // The chat host calls on this whenever it stops accepting our session. Going through the token service
             // means KiwiFlare and logging back into the forum are taken care of
             TicketProvider = GetChatTicketAsync,
-            // And this when KiwiFlare answers the chat with a 203 because it wants its challenge solved
+            // And this when KiwiFlare wants its challenge solved before it lets us through to the chat
             ChallengeSolver = SolveChatChallengeAsync
         });
   
@@ -124,7 +132,7 @@ public class ChatBot
         }
         else
         {
-            // The client keeps this joined from here on, including after reconnects
+            // The client already has this down as a room to keep joined (MainRoomUuid above), this is belt and braces
             KfClient.JoinRoom(RoomUuid);
         }
 
@@ -164,11 +172,12 @@ public class ChatBot
     }
 
     /// <summary>
-    /// Challenge solver for the chat client. Gets called from its connection loop when KiwiFlare answers with a 203
+    /// Challenge solver for the chat client. Gets called when KiwiFlare answers it with a challenge (a 203, or a 401
+    /// saying challenge_required) instead of letting it through to the chat host
     /// </summary>
     private async Task<Dictionary<string, string>> SolveChatChallengeAsync(CancellationToken ct)
     {
-        _logger.Info("Chat 203'd, solving the KiwiFlare challenge");
+        _logger.Info("KiwiFlare is in the way of the chat, solving its challenge");
         await _kfTokenService.SolveChallengeAsync();
         await _kfTokenService.SaveCookies();
         return ForumCookiesForChat();
@@ -206,6 +215,13 @@ public class ChatBot
 
     private void OnFailedToJoinRoom(object sender, ChatRoomJoinFailedModel failure)
     {
+        if (failure.RoomUuid != RoomUuid)
+        {
+            // A direct or group chat. If it's a flat out denial we're no longer in it, which is nothing to worry about
+            _logger.Info($"Couldn't join side room {failure.RoomUuid}. Chat returned: {failure.Code}, will try again => {!failure.Terminal}");
+            return;
+        }
+
         _logger.Error($"Couldn't join {failure.RoomUuid}. Chat returned: {failure.Code}");
         _logger.Error(failure.Terminal
             ? $"That's a flat out denial so the bot will not try again. Check {BuiltIn.Keys.KiwiFarmsRoomUuid} is right and the account is allowed in there."
@@ -214,22 +230,39 @@ public class ChatBot
 
     private void OnRoomLeft(object sender, string roomUuid, string? reason)
     {
+        if (roomUuid != RoomUuid)
+        {
+            // Somebody closed a direct chat on us or threw us out of a group. It happens
+            _logger.Info($"No longer in side room {roomUuid}, reason: {reason}");
+            return;
+        }
+
         _logger.Error($"Chat removed us from {roomUuid}, reason: {reason}");
     }
 
     private void OnRoomJoined(object sender, ChatRoomJoinedModel room)
     {
-        if (room.RoomUuid != RoomUuid) return;
+        if (room.RoomUuid != RoomUuid)
+        {
+            if (room.SideRoom is { } sideRoom)
+            {
+                _logger.Info($"Subscribed to {DescribeSideRoom(sideRoom)} ({room.RoomUuid}). Head sequence is {room.HeadSeq}, resumed => {room.Resumed}");
+            }
+
+            return;
+        }
+
         _logger.Info($"Joined the room. Head sequence is {room.HeadSeq}, resumed from where we left off => {room.Resumed}");
         // Reset value to 0 as we've now successfully joined
         if (_joinFailures > 0) _joinFailures = 0;
         var replayLimit = SettingsProvider.GetValueAsync(BuiltIn.Keys.BotDisconnectReplayLimit).Result.ToType<int>();
         // Send messages if there are any to replay (Assuming we DC'd and are now back)
+        // Only ever messages for this room: ones for direct and group chats aren't held back for a replay
         foreach (var replayMsg in SentMessages.Where(msg => msg.Status == SentMessageTrackerStatus.ChatDisconnected)
                      .TakeLast(replayLimit).ToList())
         {
             // Bypass the helpful method we have for sending messages so we don't create new sent message items for them
-            // The validation of whether to send based on GambaSesh's presence etc. has already been performed for msgs here
+            // The validation of whether to send has already been performed for msgs here
             // Fresh nonce as the chat only honours them for ten minutes and who knows how long we were gone
             replayMsg.ClientNonce = EphyraClient.NewClientNonce();
             replayMsg.Status = SentMessageTrackerStatus.WaitingForResponse;
@@ -277,8 +310,9 @@ public class ChatBot
         // If it was rate limiting that got it refused, the chat client holds this back until that's blown over
         await Task.Delay(TimeSpan.FromSeconds(message.SendAttempts), _cancellationToken);
         message.SendAttempts++;
-        if (message.Status != SentMessageTrackerStatus.WaitingForResponse || message.ClientNonce == null || RoomUuid == null) return;
-        if (!await KfClient.SendMessageAsync(RoomUuid, message.Message, message.ClientNonce, _cancellationToken))
+        var roomUuid = message.RoomUuid ?? RoomUuid;
+        if (message.Status != SentMessageTrackerStatus.WaitingForResponse || message.ClientNonce == null || roomUuid == null) return;
+        if (!await KfClient.SendMessageAsync(roomUuid, message.Message, message.ClientNonce, _cancellationToken))
         {
             _logger.Error($"Couldn't resend message {message.Reference}, giving up on it. Message was: {message.Message}");
             message.Status = SentMessageTrackerStatus.Lost;
@@ -631,10 +665,19 @@ public class ChatBot
 
     private void OnKfChatMessage(object sender, ChatMessageModel chatMessage)
     {
-        // Side rooms and anything else we didn't ask for
-        if (chatMessage.RoomUuid != RoomUuid) return;
-        var settings = SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.GambaSeshDetectEnabled,
-                BuiltIn.Keys.GambaSeshUserId, BuiltIn.Keys.BotRespondToDiscordImpersonation])
+        // Messages come from two sorts of place: the room the bot lives in, and the direct and group chats it's in
+        // (side rooms, which the chat client only subscribes to if KiwiFarms.SideRoomsEnabled is on). Anything else
+        // is a listed room we didn't ask for
+        var isMainRoom = chatMessage.RoomUuid == RoomUuid;
+        var sideRoom = isMainRoom ? null : KfClient.GetSideRoom(chatMessage.RoomUuid);
+        if (!isMainRoom && sideRoom == null) return;
+        var roomType = sideRoom?.Kind switch
+        {
+            null => RoomType.Public,
+            ChatSideRoomKind.Direct => RoomType.Direct,
+            _ => RoomType.Group
+        };
+        var settings = SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.BotRespondToDiscordImpersonation])
             .Result;
         // The backlog the chat sends when joining a room from scratch. Stuff we've either dealt with already or weren't
         // around for, so it's noted but not acted on. (Things missed during a disconnect are NOT history, the chat
@@ -657,13 +700,14 @@ public class ChatBot
             MessageRawHtmlDecoded = commandText,
             MessageUuid = chatMessage.MessageUuid,
             RoomUuid = chatMessage.RoomUuid,
+            RoomType = roomType,
             MessageBbCode = chatMessage.BodyBbcode,
             MentionedPrincipalUuids = chatMessage.Mentions.Select(mention => mention.PrincipalUuid).ToList()
         };
 
         if (message.MessageEditDate == null)
         {
-            _logger.Info($"KF ({message.MessageDate.ToLocalTime():HH:mm:ss}) <{message.Author.Username}> {message.MessageRaw}");
+            _logger.Info($"KF ({message.MessageDate.ToLocalTime():HH:mm:ss}) {(sideRoom == null ? string.Empty : $"[{DescribeSideRoom(sideRoom)}] ")}<{message.Author.Username}> {message.MessageRaw}");
         }
         // Update last edit timestamp
         if (isOwnMessage && message.MessageEditDate != null)
@@ -682,14 +726,16 @@ public class ChatBot
                 : SentMessages.LastOrDefault(sent => sent.ClientNonce == chatMessage.ClientNonce);
             // Unless the echo got lost to a disconnect. What comes back on the replay has no nonce, so match on content
             sentMessage ??= SentMessages.FirstOrDefault(sent =>
-                sent.Message == chatMessage.BodyBbcode && sent is { Status: SentMessageTrackerStatus.WaitingForResponse, Type: SentMessageType.ChatMessage });
+                sent.Message == chatMessage.BodyBbcode && sent.RoomUuid == chatMessage.RoomUuid &&
+                sent is { Status: SentMessageTrackerStatus.WaitingForResponse, Type: SentMessageType.ChatMessage });
             if (sentMessage == null && chatMessage.Origin == ChatEntryOrigin.Recovered)
             {
                 _logger.Error("Received message from chat that I sent but have no idea about. Message Data Follows:");
                 _logger.Error(JsonSerializer.Serialize(message));
                 _logger.Error("Last item inserted into the sent messages collection waiting for response:");
                 var latest =
-                    SentMessages.LastOrDefault(msg => msg is { Status: SentMessageTrackerStatus.WaitingForResponse, Type: SentMessageType.ChatMessage });
+                    SentMessages.LastOrDefault(msg => msg.RoomUuid == chatMessage.RoomUuid &&
+                                                      msg is { Status: SentMessageTrackerStatus.WaitingForResponse, Type: SentMessageType.ChatMessage });
                 _logger.Error(JsonSerializer.Serialize(latest));
                 if (latest != null)
                 {
@@ -714,25 +760,14 @@ public class ChatBot
             }
         }
 
-        var gambaSeshUserId = settings[BuiltIn.Keys.GambaSeshUserId].ToType<int>();
-        if (message.Author.Id == gambaSeshUserId && BotServices.TemporarilyBypassGambaSeshForDiscord &&
-            message.MessageRaw.Contains("discord16"))
-        {
-            _logger.Info("GambaSesh fixed itself, turning off bypass");
-            BotServices.TemporarilyBypassGambaSeshForDiscord = false;
-        }
-        if (settings[BuiltIn.Keys.GambaSeshDetectEnabled].ToBoolean() && !isHistory && message.Author.Id == gambaSeshUserId && !GambaSeshPresent)
-        {
-            _logger.Info("Received a GambaSesh message while thinking he's not here. Setting the presence flag to avoid spamming chat");
-            GambaSeshPresent = true;
-        }
-
         // Basically the bot will ignore the message if it has been seen before and its edit time is the same
         // The chat client already makes sure nothing is delivered twice, this is a second line of defence for the
         // case where the chat makes us resync a room from scratch
+        // With side rooms switched off the bot can still end up subscribed to one (it sent somebody a direct message),
+        // and what's said in there is still not for the command interface
         if (!_seenMessages.Any(msg =>
                 msg.MessageUuid == message.MessageUuid && msg.LastEdited == message.MessageEditDate) &&
-            !isHistory)
+            !isHistory && (isMainRoom || _sideRoomsEnabled))
         {
             _logger.Debug("Passing message to command interface");
             try
@@ -757,8 +792,8 @@ public class ChatBot
             _seenMessages.Add(new SeenMessageMetadataModel {MessageUuid = chatMessage.MessageUuid, LastEdited = message.MessageEditDate});
         }
 
-        // Everything from here on is about things happening right now
-        if (isHistory) return;
+        // Everything from here on is about things happening right now, in the main room
+        if (isHistory || !isMainRoom) return;
         if (message.Author.Id != 0)
         {
             UpdateUserLastActivityAsync(message.Author.Id, WhoWasActivityType.Message).Wait(_cancellationToken);
@@ -781,8 +816,7 @@ public class ChatBot
             homoglyphFound = search.Count > 0;
         }
         if ((message.MessageEditDate == null || message.MessageDate > DateTimeOffset.UtcNow.AddSeconds(-15))
-            && message.Author.Id != gambaSeshUserId &&
-            !isOwnMessage &&
+            && !isOwnMessage &&
             settings[BuiltIn.Keys.BotRespondToDiscordImpersonation].ToBoolean() && kindaSanitized.Contains("[img]") 
             && homoglyphFound)
         {
@@ -790,11 +824,11 @@ public class ChatBot
                 .Result.ToBoolean();
             if (deleteOrNah)
             {
-                _ = KfClient.DeleteMessageAsync(chatMessage.MessageUuid);
+                _ = KfClient.DeleteMessageAsync(chatMessage.MessageUuid, ct: _cancellationToken);
             }
             else
             {
-                SendChatMessage($"☝️ {message.Author.Username} is a nigger faggot", true);
+                SendChatMessage($"☝️ {message.Author.Username} is a nigger faggot");
             }
         }
     }
@@ -805,26 +839,31 @@ public class ChatBot
     /// Async method for sending a chat message
     /// </summary>
     /// <param name="message">The message you wish to send</param>
-    /// <param name="bypassSeshDetect">Whether to bypass detecting if GambaSesh is present and send unconditionally</param>
     /// <param name="lengthLimitBehavior">What behavior to use when encountering a message that exceeds the length limit</param>
     /// <param name="lengthLimit">Length limit to enforce in bytes</param>
     /// <param name="autoDeleteAfter">Length of time until the message is auto deleted, null to disable. Starts counting from when the message is echoed by Sneedchat</param>
+    /// <param name="roomUuid">
+    /// Room to send it to. Leave null and it goes where it belongs: back to the room the command being run was
+    /// invoked from (which may be a direct or group chat), or to the main room if this isn't part of running a
+    /// command. Pass <see cref="RoomUuid"/> to announce something in the main room regardless of where the command
+    /// came from
+    /// </param>
     /// <returns>An object you can use to check the status of the message and get its ID for editing/deleting later</returns>
-    public async Task<SentMessageTrackerModel> SendChatMessageAsync(string message, bool bypassSeshDetect = false, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null)
+    public async Task<SentMessageTrackerModel> SendChatMessageAsync(string message, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null, string? roomUuid = null)
     {
-        var settings = await SettingsProvider
-            .GetMultipleValuesAsync([
-                BuiltIn.Keys.KiwiFarmsSuppressChatMessages, BuiltIn.Keys.GambaSeshDetectEnabled
-            ]);
+        var suppressed = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsSuppressChatMessages)).ToBoolean();
         var reference = Guid.NewGuid().ToString();
+        var targetRoom = roomUuid ?? AmbientReplyRoom.Value ?? RoomUuid;
+        var isMainRoom = targetRoom == RoomUuid;
         var messageTracker = new SentMessageTrackerModel
         {
             Reference = reference,
             Message = message.TrimEnd(), // Sneedchat trims trailing spaces
             Status = SentMessageTrackerStatus.Unknown,
-            Type = SentMessageType.ChatMessage
+            Type = SentMessageType.ChatMessage,
+            RoomUuid = targetRoom
         };
-        if (settings[BuiltIn.Keys.KiwiFarmsSuppressChatMessages].ToBoolean())
+        if (suppressed)
         {
             _logger.Info("Not sending message as SuppressChatMessages is enabled");
             _logger.Info($"Message was: {message}");
@@ -832,15 +871,7 @@ public class ChatBot
             SentMessages.Add(messageTracker);
             return messageTracker;
         }
-        if (GambaSeshPresent && settings[BuiltIn.Keys.GambaSeshDetectEnabled].ToBoolean() && !bypassSeshDetect)
-        {
-            _logger.Info($"Not sending message '{message}' as GambaSesh is present");
-            messageTracker.Status = SentMessageTrackerStatus.NotSending;
-            SentMessages.Add(messageTracker);
-            return messageTracker;
-        }
-
-        if (RoomUuid == null)
+        if (targetRoom == null)
         {
             _logger.Info($"Not sending message '{message}' as {BuiltIn.Keys.KiwiFarmsRoomUuid} isn't set");
             messageTracker.Status = SentMessageTrackerStatus.NotSending;
@@ -849,12 +880,26 @@ public class ChatBot
         }
 
         // Has to be in the room, not just connected, or the chat would never echo the message back to us
-        if (!KfClient.IsJoined(RoomUuid))
+        if (!KfClient.IsJoined(targetRoom))
         {
-            _logger.Info($"Not sending message '{message}' as chat is not connected");
-            messageTracker.Status = SentMessageTrackerStatus.ChatDisconnected;
-            SentMessages.Add(messageTracker);
-            return messageTracker;
+            if (isMainRoom)
+            {
+                _logger.Info($"Not sending message '{message}' as chat is not connected");
+                messageTracker.Status = SentMessageTrackerStatus.ChatDisconnected;
+                SentMessages.Add(messageTracker);
+                return messageTracker;
+            }
+
+            // A direct or group chat the chat client isn't listening to right now (it lets go of the quiet ones).
+            // Being a member doesn't lapse, so it's only a matter of subscribing again. If that doesn't happen the
+            // message is dropped: there's no replaying these later the way there is for the main room
+            if (!KfClient.IsConnected() || !await KfClient.JoinRoomAndWaitAsync(targetRoom, SideRoomJoinTimeout, _cancellationToken))
+            {
+                _logger.Info($"Not sending message '{message}' as side room {targetRoom} couldn't be joined");
+                messageTracker.Status = SentMessageTrackerStatus.Lost;
+                SentMessages.Add(messageTracker);
+                return messageTracker;
+            }
         }
         
         if (messageTracker.Message.Utf8LengthBytes() > lengthLimit && lengthLimitBehavior != LengthLimitBehavior.DoNothing)
@@ -886,11 +931,11 @@ public class ChatBot
         messageTracker.SendAttempts = 1;
         _logger.Debug($"Message is {messageTracker.Message.Utf8LengthBytes()} bytes");
         SentMessages.Add(messageTracker);
-        if (!await KfClient.SendMessageAsync(RoomUuid, messageTracker.Message, messageTracker.ClientNonce, _cancellationToken))
+        if (!await KfClient.SendMessageAsync(targetRoom, messageTracker.Message, messageTracker.ClientNonce, _cancellationToken))
         {
-            // Lost the connection in the last few milliseconds (it'll get replayed) or the chat will never take it
-            // (frozen, or bigger than a frame is allowed to be)
-            messageTracker.Status = KfClient.IsJoined(RoomUuid)
+            // Lost the connection in the last few milliseconds (it'll get replayed, if it was for the main room) or
+            // the chat will never take it (frozen, or bigger than a frame is allowed to be)
+            messageTracker.Status = KfClient.IsJoined(targetRoom) || !isMainRoom
                 ? SentMessageTrackerStatus.Lost
                 : SentMessageTrackerStatus.ChatDisconnected;
             return messageTracker;
@@ -903,28 +948,108 @@ public class ChatBot
     }
     
     /// <summary>
-    /// Used to send a whisper. Ephyra doesn't have them so this sends nothing at all, the message is just logged.
-    /// (The closest thing is a "side room" which is a different beast: a private room you open with someone)
+    /// Send somebody a direct message, which is what took the place of whispers: the message goes to the 1:1 chat
+    /// between the bot and them, which gets opened if there isn't one yet. The chat may refuse to open one (they've
+    /// turned direct chats off, they're ignoring the bot), in which case nothing is sent.
+    /// To answer a command that came in over a direct chat you don't need this, anything sent while it's running
+    /// already goes back there
     /// </summary>
-    /// <param name="recipient">Kiwi Farms user ID of the recipient for this whisper</param>
-    /// <param name="message">The message you wish to whisper</param>
-    /// <param name="lengthLimitBehavior">Ignored</param>
-    /// <param name="lengthLimit">Ignored</param>
-    /// <returns>A tracker which is always NotSending</returns>
-    [Obsolete(WhispersGoneMessage)]
-    public Task<SentMessageTrackerModel> SendWhisperAsync(int recipient, string message, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048)
+    /// <param name="principalUuid">Chat principal UUID of the recipient, which is how the chat knows people</param>
+    /// <param name="message">The message you wish to send</param>
+    /// <param name="lengthLimitBehavior">What behavior to use when encountering a message that exceeds the length limit</param>
+    /// <param name="lengthLimit">Length limit to enforce in bytes</param>
+    /// <param name="autoDeleteAfter">Length of time until the message is auto deleted, null to disable</param>
+    /// <returns>A tracker like the one for a chat message. Its status is NotSending if the direct chat couldn't be opened</returns>
+    public async Task<SentMessageTrackerModel> SendDirectMessageAsync(string principalUuid, string message, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null)
     {
-        _logger.Error($"Something tried to whisper {recipient} but whispers don't exist anymore. Message was: {message}");
-        var messageTracker = new SentMessageTrackerModel
+        // Checked here as well as when sending, as opening the chat is something the other side gets to see
+        if ((await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsSuppressChatMessages)).ToBoolean())
+        {
+            _logger.Info("Not sending direct message as SuppressChatMessages is enabled");
+            _logger.Info($"Message was: {message}");
+            return UnsentDirectMessage(message);
+        }
+
+        var opened = await KfClient.OpenDirectRoomAsync(principalUuid, _cancellationToken);
+        if (!opened.Success)
+        {
+            return DirectMessageNotSent(principalUuid, message, $"chat wouldn't open a direct chat with them ({opened.Code ?? opened.Status.ToString()})");
+        }
+
+        return await SendChatMessageAsync(message, lengthLimitBehavior, lengthLimit, autoDeleteAfter, opened.Room!.RoomUuid);
+    }
+
+    /// <summary>
+    /// Send somebody a direct message by their forum ID. Looks up their principal UUID and hands over to
+    /// <see cref="SendDirectMessageAsync(string,string,LengthLimitBehavior,int,TimeSpan?)"/>. The bot only knows the
+    /// principal UUID of people it has seen in chat, for anybody else nothing is sent
+    /// </summary>
+    /// <param name="kfId">Kiwi Farms user ID of the recipient</param>
+    /// <param name="message">The message you wish to send</param>
+    /// <param name="lengthLimitBehavior">What behavior to use when encountering a message that exceeds the length limit</param>
+    /// <param name="lengthLimit">Length limit to enforce in bytes</param>
+    /// <param name="autoDeleteAfter">Length of time until the message is auto deleted, null to disable</param>
+    /// <returns>A tracker like the one for a chat message. Its status is NotSending if they're not known or the direct chat couldn't be opened</returns>
+    public async Task<SentMessageTrackerModel> SendDirectMessageAsync(int kfId, string message, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null)
+    {
+        string? principalUuid;
+        await using (var db = new ApplicationDbContext())
+        {
+            principalUuid = await db.Users.AsNoTracking().Where(user => user.KfId == kfId)
+                .Select(user => user.PrincipalUuid).FirstOrDefaultAsync(_cancellationToken);
+        }
+
+        if (principalUuid == null)
+        {
+            return DirectMessageNotSent($"forum user {kfId}", message, "don't know their principal UUID, they've never been seen in chat");
+        }
+
+        return await SendDirectMessageAsync(principalUuid, message, lengthLimitBehavior, lengthLimit, autoDeleteAfter);
+    }
+
+    private SentMessageTrackerModel DirectMessageNotSent(string recipient, string message, string why)
+    {
+        _logger.Error($"Couldn't send a direct message to {recipient}: {why}. Message was: {message}");
+        return UnsentDirectMessage(message);
+    }
+
+    private SentMessageTrackerModel UnsentDirectMessage(string message)
+    {
+        var notSent = new SentMessageTrackerModel
         {
             Reference = Guid.NewGuid().ToString(),
             Message = message.TrimEnd(),
             Status = SentMessageTrackerStatus.NotSending,
-            Type = SentMessageType.Whisper,
-            WhisperMessage = message.TrimEnd()
+            Type = SentMessageType.ChatMessage
         };
-        SentMessages.Add(messageTracker);
-        return Task.FromResult(messageTracker);
+        SentMessages.Add(notSent);
+        return notSent;
+    }
+
+    /// <summary>
+    /// Make everything that's sent from here on (in this async flow, and whatever it starts) without naming a room go
+    /// to the given one rather than the main room, until what this returns is disposed. This is how a command's
+    /// replies find their way back to the direct or group chat it was invoked from. Mind that it sticks to tasks
+    /// started inside it: a loop that outlives the command and should talk to the main room has to say so
+    /// (roomUuid: RoomUuid), or be started somewhere else
+    /// </summary>
+    public IDisposable ReplyIn(string? roomUuid)
+    {
+        var previous = AmbientReplyRoom.Value;
+        AmbientReplyRoom.Value = roomUuid;
+        return new ReplyRoomScope(previous);
+    }
+
+    private sealed class ReplyRoomScope(string? previous) : IDisposable
+    {
+        public void Dispose() => AmbientReplyRoom.Value = previous;
+    }
+
+    private static string DescribeSideRoom(ChatSideRoomModel sideRoom)
+    {
+        return sideRoom.Kind == ChatSideRoomKind.Direct
+            ? "direct chat"
+            : $"group chat{(sideRoom.Title == null ? string.Empty : $" '{sideRoom.Title}'")}";
     }
 
     /// <summary>
@@ -973,25 +1098,25 @@ public class ChatBot
     /// Non-async method which wraps the async method for sending a chat message
     /// </summary>
     /// <param name="message">The message you wish to send</param>
-    /// <param name="bypassSeshDetect">Whether to bypass detecting if GambaSesh is present and send unconditionally</param>
     /// <param name="lengthLimitBehavior">What behavior to use when encountering a message that exceeds the length limit</param>
     /// <param name="lengthLimit">Length limit to enforce in bytes</param>
     /// <param name="autoDeleteAfter">Length of time until the message is auto deleted, null to disable. Starts counting from when the message is echoed by Sneedchat</param>
+    /// <param name="roomUuid">Room to send it to, see <see cref="SendChatMessageAsync"/>. Null for wherever it belongs</param>
     /// <returns>An object you can use to check the status of the message and get its ID for editing/deleting later</returns>
-    public SentMessageTrackerModel SendChatMessage(string message, bool bypassSeshDetect = false,
-        LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null)
+    public SentMessageTrackerModel SendChatMessage(string message,
+        LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely, int lengthLimit = 2048, TimeSpan? autoDeleteAfter = null, string? roomUuid = null)
     {
-        return SendChatMessageAsync(message, bypassSeshDetect, lengthLimitBehavior, lengthLimit, autoDeleteAfter).Result;
+        return SendChatMessageAsync(message, lengthLimitBehavior, lengthLimit, autoDeleteAfter, roomUuid).Result;
     }
 
     public async Task<List<SentMessageTrackerModel>> SendChatMessagesAsync(List<string> messages,
-        bool bypassSeshDetect = false, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.RefuseToSend, TimeSpan? autoDeleteAfter = null)
+        LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.RefuseToSend, TimeSpan? autoDeleteAfter = null, string? roomUuid = null)
     {
         List<SentMessageTrackerModel> sentMessages = [];
 
         foreach (var message in messages)
         {
-            sentMessages.Add(await SendChatMessageAsync(message, bypassSeshDetect, lengthLimitBehavior, autoDeleteAfter: autoDeleteAfter));
+            sentMessages.Add(await SendChatMessageAsync(message, lengthLimitBehavior, autoDeleteAfter: autoDeleteAfter, roomUuid: roomUuid));
             // Delay sending each message, hopefully this will help the issue where messages come out of order
             await Task.Delay(TimeSpan.FromMilliseconds(100), _cancellationToken);
         }
@@ -1089,7 +1214,7 @@ public class ChatBot
 
     private void HandleUserJoined(UserModel user)
     {
-        var settings = SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.GambaSeshUserId, BuiltIn.Keys.GambaSeshDetectEnabled, BuiltIn.Keys.BotKeesSeen])
+        var settings = SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.BotKeesSeen])
             .Result;
         lock (_currentUsersLock)
         {
@@ -1097,16 +1222,10 @@ public class ChatBot
             _currentUsersInChat.Add(user);
         }
 
-        if (user.Id == settings[BuiltIn.Keys.GambaSeshUserId].ToType<int>() && settings[BuiltIn.Keys.GambaSeshDetectEnabled].ToBoolean())
-        {
-            _logger.Info("GambaSesh is now present");
-            GambaSeshPresent = true;
-        }
-
         if (user.Id == 89776 && !settings[BuiltIn.Keys.BotKeesSeen].ToBoolean())
         {
             _logger.Info("Kees has joined!");
-            SendChatMessage($":!: :!: {user.Username} has appeared! :!: :!:", true);
+            SendChatMessage($":!: :!: {user.Username} has appeared! :!: :!:");
             SettingsProvider.SetValueAsBooleanAsync(BuiltIn.Keys.BotKeesSeen, true).Wait(_cancellationToken);
         }
         _logger.Info($"{user.Username} joined!");
@@ -1131,14 +1250,6 @@ public class ChatBot
         {
             _currentUsersInChat.RemoveAll(u => principals.Any(principal => principal.PrincipalUuid == u.PrincipalUuid));
         }
-        var settings = SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.GambaSeshUserId, BuiltIn.Keys.GambaSeshDetectEnabled])
-            .Result;
-        if (userIds.Contains(settings[BuiltIn.Keys.GambaSeshUserId].ToType<int>()) && settings[BuiltIn.Keys.GambaSeshDetectEnabled].ToBoolean())
-        {
-            _logger.Info("GambaSesh is no longer present");
-            GambaSeshPresent = false;
-        }
-
         foreach (var user in userIds)
         {
             UpdateUserLastActivityAsync(user, WhoWasActivityType.Part).Wait(_cancellationToken);
@@ -1194,8 +1305,6 @@ public class ChatBot
         {
             _currentUsersInChat.Clear();
         }
-        _logger.Info("Resetting GambaSesh presence so it can resync if he crashed while the bot was DC'd");
-        GambaSeshPresent = false;
         if (disconnection.WillReconnect)
         {
             _logger.Info("The chat client will reconnect by itself");
@@ -1254,24 +1363,18 @@ public class ChatBot
     }
     
     /// <summary>
-    /// Thin wrapper to decide whether to whisper or chat message respond
+    /// Respond in the room a message came from, be that the main room or a direct or group chat. Sending while a
+    /// command is running does that anyway, this spells it out and also works from somewhere that outlived the command
     /// </summary>
-    /// <param name="origMsg">The original message you received (so I know if it was a whisper)</param>
+    /// <param name="origMsg">The original message you received</param>
     /// <param name="response">Message you want to send</param>
-    /// <param name="bypassGambaSesh">Whether to bypass gambasesh (not applicable for whispers)</param>
-    /// <param name="autoDeleteAfter">Whether to auto delete after a period of time (not applicable to whispers)</param>
+    /// <param name="autoDeleteAfter">Whether to auto delete after a period of time</param>
     /// <param name="lengthLimitBehavior">What behavior to use for messages which exceed the length limit</param>
     /// <returns></returns>
     public async Task<SentMessageTrackerModel> ReplyToUser(BotCommandMessageModel origMsg, string response,
-        bool bypassGambaSesh = false, TimeSpan? autoDeleteAfter = null, LengthLimitBehavior lengthLimitBehavior = ChatBot.LengthLimitBehavior.TruncateNicely)
+        TimeSpan? autoDeleteAfter = null, LengthLimitBehavior lengthLimitBehavior = LengthLimitBehavior.TruncateNicely)
     {
-        if (origMsg.IsWhisper)
-        {
-            return await SendWhisperAsync(origMsg.Author.Id, response,
-                lengthLimitBehavior: lengthLimitBehavior);
-        }
-
-        return await SendChatMessageAsync(response, bypassGambaSesh, lengthLimitBehavior,
-            autoDeleteAfter: autoDeleteAfter);
+        return await SendChatMessageAsync(response, lengthLimitBehavior,
+            autoDeleteAfter: autoDeleteAfter, roomUuid: origMsg.RoomUuid);
     }
 }

@@ -79,7 +79,6 @@ public static class BuiltIn
         logger.Info($"Migrating {oldConfigPath}");
 #pragma warning disable CS0612 // Type or member is obsolete
         var oldConfig = JsonSerializer.Deserialize<ConfigModel>(await File.ReadAllTextAsync(oldConfigPath));
-#pragma warning restore CS0612 // Type or member is obsolete
         if (oldConfig == null)
         {
             logger.Error($"Caught a null when deserializing {oldConfigPath}");
@@ -89,11 +88,10 @@ public static class BuiltIn
         await SettingsProvider.SetValueAsync(Keys.PusherEndpoint, oldConfig.PusherEndpoint.ToString());
         await SettingsProvider.SetValueAsync(Keys.KiwiFarmsWsEndpoint, oldConfig.KfWsEndpoint.ToString());
         await SettingsProvider.SetValueAsync(Keys.KiwiFarmsRoomId, oldConfig.KfChatRoomId);
+#pragma warning restore CS0612 // Type or member is obsolete
         await SettingsProvider.SetValueAsync(Keys.Proxy, oldConfig.Proxy);
         await SettingsProvider.SetValueAsync(Keys.KiwiFarmsWsReconnectTimeout, oldConfig.KfReconnectTimeout);
         await SettingsProvider.SetValueAsync(Keys.PusherReconnectTimeout, oldConfig.PusherReconnectTimeout);
-        await SettingsProvider.SetValueAsBooleanAsync(Keys.GambaSeshDetectEnabled, oldConfig.EnableGambaSeshDetect);
-        await SettingsProvider.SetValueAsync(Keys.GambaSeshUserId, oldConfig.GambaSeshUserId);
         await SettingsProvider.SetValueAsync(Keys.KickIcon, oldConfig.KickIcon);
         await SettingsProvider.SetValueAsync(Keys.KiwiFarmsDomain, oldConfig.KfDomain);
         await SettingsProvider.SetValueAsync(Keys.KiwiFarmsUsername, oldConfig.KfUsername);
@@ -151,17 +149,15 @@ public static class BuiltIn
                         "When it's null the bot logs the rooms the chat host lists on startup", SettingValueType.Text,
             regex: "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
         public static string KiwiFarmsRoomUuid = "KiwiFarms.RoomUuid";
+        [BuiltInSetting("Whether the bot takes commands in direct and group chats (Ephyra side rooms). " +
+                        "Needs a restart to take effect", SettingValueType.Boolean, "true", BooleanRegex)]
+        public static string KiwiFarmsSideRoomsEnabled = "KiwiFarms.SideRoomsEnabled";
         [BuiltInSetting("Proxy to use for all outgoing requests. null to disable", SettingValueType.Text)]
         public static string Proxy = "Proxy";
         [BuiltInSetting("Kiwi Farms chat reconnect timeout", SettingValueType.Text, "30", WholeNumberRegex)]
         public static string KiwiFarmsWsReconnectTimeout = "KiwiFarms.WsReconnectTimeout";
         [BuiltInSetting("Pusher chat reconnect timeout", SettingValueType.Text, "30", WholeNumberRegex)]
         public static string PusherReconnectTimeout = "Pusher.ReconnectTimeout";
-        [BuiltInSetting("Whether to enable the detection for the presence of GambaSesh",
-            SettingValueType.Boolean, "true", BooleanRegex, cacheDurationSeconds: 300)]
-        public static string GambaSeshDetectEnabled = "GambaSesh.DetectEnabled";
-        [BuiltInSetting("GambaSesh's user ID for the purposes of detection", SettingValueType.Text, "168162", WholeNumberRegex)]
-        public static string GambaSeshUserId = "GambaSesh.UserId";
         [BuiltInSetting("Kick Icon to use for relaying chat messages", SettingValueType.Text,
             "https://i.postimg.cc/Qtw4nCPG/kick16.png")]
         public static string KickIcon = "Kick.Icon";
@@ -276,10 +272,6 @@ public static class BuiltIn
                         "Fractions will be rounded, so a value of 5 with 7 images will round down and take the oldest image.",
             SettingValueType.Text, "5", WholeNumberRegex)]
         public static string BotImageRandomSliceDivideBy = "Bot.Image.RandomSliceDivideBy";
-        [BuiltInSetting("What the initial value of the Discord GambaSesh temporary bypass variable should be", 
-            SettingValueType.Boolean, "false", BooleanRegex)]
-        public static string DiscordTemporarilyBypassGambaSeshInitialValue =
-            "Discord.TemporarilyBypassGambaSeshInitialValue";
         // I miss you. Please come back.
         [BuiltInSetting("Track if Kees has been seen so users can receive a one-time notice if he suddenly shows up", 
             SettingValueType.Boolean, "false", BooleanRegex)]

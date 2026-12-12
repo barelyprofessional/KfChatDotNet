@@ -14,8 +14,6 @@ public class ConfigModel
     public string? Proxy { get; set; }
     public int KfReconnectTimeout { get; set; } = 30;
     public int PusherReconnectTimeout { get; set; } = 30;
-    public bool EnableGambaSeshDetect { get; set; } = true;
-    public int GambaSeshUserId { get; set; } = 168162;
     public string KickIcon { get; set; } = "https://i.ibb.co/0cqwscx/kick.png";
     public string KfDomain { get; set; } = "kiwifarms.st";
     public required string KfUsername { get; set; }

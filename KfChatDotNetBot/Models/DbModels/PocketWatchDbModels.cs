@@ -6,7 +6,6 @@ public class PocketWatchAddressDbModel
     public required string Network { get; set; }
     public required string Address { get; set; }
     public required string Label { get; set; }
-    public required bool BypassGambaSeshPresenceDetection { get; set; }
     public required int CheckIntervalSec { get; set; }
     public required DateTimeOffset LastChecked { get; set; } = DateTimeOffset.UtcNow;
 }

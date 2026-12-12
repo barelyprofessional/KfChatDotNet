@@ -54,7 +54,6 @@ public class BotServices
     private Dictionary<string, SeenYeetBet> _yeetBets = new();
     
     // lol
-    internal bool TemporarilyBypassGambaSeshForDiscord;
     internal bool TemporarilySuppressGambaMessages = false;
     internal bool TemporarilyForceGambaMessages = false;
 
@@ -62,9 +61,6 @@ public class BotServices
     {
         _chatBot = botInstance;
         _cancellationToken = ctx;
-        TemporarilyBypassGambaSeshForDiscord =
-            SettingsProvider.GetValueAsync(BuiltIn.Keys.DiscordTemporarilyBypassGambaSeshInitialValue).Result.ToBoolean();
-        
         _logger.Info("Bot services ready to initialize!");
     }
 
@@ -651,7 +647,7 @@ public class BotServices
         var payoutColor = settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value;
         if (payout < wagered) payoutColor = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
         _chatBot.SendChatMessage($"🚨🚨 RAINBET BETTING 🚨🚨 {settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} just bet {wagered:C} {bet.CurrencyName} which paid out " +
-                                 $"[color={payoutColor}]{payout:C} {bet.CurrencyName}[/color] ({bet.Multiplier}x) on {bet.Game.Name} 💰💰", true);
+                                 $"[color={payoutColor}]{payout:C} {bet.CurrencyName}[/color] ({bet.Multiplier}x) on {bet.Game.Name} 💰💰");
     }
 
     private void OnJackpotBet(object sender, JackpotWsBetPayloadModel bet)
@@ -674,7 +670,7 @@ public class BotServices
         var payoutColor = settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value;
         if (bet.Payout < bet.Wager) payoutColor = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
         _chatBot.SendChatMessage($"🚨🚨 JACKPOT BETTING 🚨🚨 {bet.User} just bet {bet.Wager} {bet.Currency} which paid out " +
-                                 $"[color={payoutColor}]{bet.Payout} {bet.Currency}[/color] ({bet.Multiplier}x) on {bet.GameName} 💰💰", true);
+                                 $"[color={payoutColor}]{bet.Payout} {bet.Currency}[/color] ({bet.Multiplier}x) on {bet.GameName} 💰💰");
     }
     
     private void OnClashggBet(object sender, ClashggBetModel bet, JsonElement jsonElement)
@@ -702,19 +698,18 @@ public class BotServices
         {
             var mineCount = jsonElement.GetProperty("mineCount").GetInt32();
             _chatBot.SendChatMessage(
-                $"🚨🚨 CLASH.GG BETTING 🚨🚨 {username} just bet {bet.Bet / 100.0:N2} {bet.Currency.Humanize()} Money on {bet.Game.Humanize()} but instantly lost with {mineCount} mines on the board. RIP 💰💰",
-                true);
+                $"🚨🚨 CLASH.GG BETTING 🚨🚨 {username} just bet {bet.Bet / 100.0:N2} {bet.Currency.Humanize()} Money on {bet.Game.Humanize()} but instantly lost with {mineCount} mines on the board. RIP 💰💰");
             return;
         }
 
         if (bet.Game == ClashggGame.Mines)
         {
             _chatBot.SendChatMessage($"🚨🚨 CLASH.GG BETTING 🚨🚨 {username} just bet {bet.Bet / 100.0:N2} {bet.Currency.Humanize()} Money which [b]maybe[/b] paid out " +
-                                     $"{bet.Payout / 100.0:N2} {bet.Currency.Humanize()} Money ({bet.Multiplier}x) on {bet.Game.Humanize()} 💰💰", true);
+                                     $"{bet.Payout / 100.0:N2} {bet.Currency.Humanize()} Money ({bet.Multiplier}x) on {bet.Game.Humanize()} 💰💰");
             return;
         }
         _chatBot.SendChatMessage($"🚨🚨 CLASH.GG BETTING 🚨🚨 {username} just bet {bet.Bet / 100.0:N2} {bet.Currency.Humanize()} Money which paid out " +
-                                 $"[color={payoutColor}]{bet.Payout / 100.0:N2} {bet.Currency.Humanize()} Money[/color] ({bet.Multiplier}x) on {bet.Game.Humanize()} 💰💰", true);
+                                 $"[color={payoutColor}]{bet.Payout / 100.0:N2} {bet.Currency.Humanize()} Money[/color] ({bet.Multiplier}x) on {bet.Game.Humanize()} 💰💰");
     }
     
     private void OnBetBoltBet(object sender, BetBoltBetModel bet)
@@ -734,7 +729,7 @@ public class BotServices
         var payoutColor = settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value;
         if (bet.WinAmountFiat < 0) payoutColor = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
         _chatBot.SendChatMessage($"🚨🚨 JEETBOLT BETTING 🚨🚨 {bet.Username} just bet {bet.BetAmountFiat:C} ({bet.BetAmountCrypto:N2} {bet.Crypto}) and won " +
-                                 $"[color={payoutColor}]{bet.WinAmountFiat:C} ({bet.WinAmountCrypto:N2} {bet.Crypto})[/color] ({bet.Multiplier:N2}x) on {bet.GameName} 💩💩", true);
+                                 $"[color={payoutColor}]{bet.WinAmountFiat:C} ({bet.WinAmountCrypto:N2} {bet.Crypto})[/color] ({bet.Multiplier:N2}x) on {bet.GameName} 💩💩");
     }
     
     private void OnYeetBet(object sender, YeetCasinoBetModel bet)
@@ -752,7 +747,7 @@ public class BotServices
         UpdateBossmanLastSighting($"betting {bet.BetAmount:C} on {bet.GameName} at Yeet").Wait(_cancellationToken);
         if (CheckBmjIsLive().Result) return;
         //if (bet.WinAmountFiat < 0) payoutColor = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
-        var msg = _chatBot.SendChatMessage($"🚨🚨 JEET BETTING 🚨🚨 {bet.Username} just bet {bet.BetAmount:C} worth of {bet.CurrencyCode} on {bet.GameName} 💩💩", true);
+        var msg = _chatBot.SendChatMessage($"🚨🚨 JEET BETTING 🚨🚨 {bet.Username} just bet {bet.BetAmount:C} worth of {bet.CurrencyCode} on {bet.GameName} 💩💩");
         _yeetBets.Add(bet.BetIdentifier, new SeenYeetBet {Bet = bet, Message = msg});
     }
     
@@ -778,7 +773,7 @@ public class BotServices
         if (!_yeetBets.ContainsKey(bet.BetIdentifier) || (DateTimeOffset.UtcNow - _yeetBets[bet.BetIdentifier].Bet.CreatedAt).TotalSeconds > 30)
         {
             _logger.Error($"Could not correlate {bet.BetIdentifier} to a previously sent bet message (restarted?) or old bet message is old as hell (feach?). Sending win as-is");
-            _chatBot.SendChatMessage(newMsg, true);
+            _chatBot.SendChatMessage(newMsg);
             return;
         }
 
@@ -786,7 +781,7 @@ public class BotServices
         if (oldMsg.Message.Status is SentMessageTrackerStatus.NotSending or SentMessageTrackerStatus.Lost)
         {
             _logger.Error($"{bet.BetIdentifier} was lost, sending as-is");
-            _chatBot.SendChatMessage(newMsg, true);
+            _chatBot.SendChatMessage(newMsg);
             return;
         }
 
@@ -809,7 +804,7 @@ public class BotServices
             return;
         }
 
-        await _chatBot.KfClient.EditMessageAsync(oldMsg.ChatMessageUuid, newMsg);
+        await _chatBot.KfClient.EditMessageAsync(oldMsg.ChatMessageUuid, newMsg, ct: _cancellationToken);
     }
     
     private void OnHowlggBetHistory(object sender, HowlggBetHistoryResponseModel data)
@@ -866,7 +861,7 @@ public class BotServices
             _logger.Info($"Ignoring as BMJ's Discord ID '{settings[BuiltIn.Keys.DiscordBmjId].Value}' wasn't among the people listed for this conversation summary: {string.Join(", ", summary.People)}");
             return;
         }
-        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] {summary.Topic}: {summary.SummaryShort} 🤖🤖", true);
+        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] {summary.Topic}: {summary.SummaryShort} 🤖🤖");
     }
     
     private void DiscordOnChannelDeleted(object sender, DiscordChannelDeletionModel channel)
@@ -876,7 +871,7 @@ public class BotServices
             channel.Type != DiscordChannelType.GuildStageVoice) return;
         var discordIcon = SettingsProvider.GetValueAsync(BuiltIn.Keys.DiscordIcon).Result;
         var channelName = channel.Name ?? "Unknown name";
-        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] Discord {channel.Type.Humanize()} channel '{channelName}' was deleted 🚨🚨", true);
+        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] Discord {channel.Type.Humanize()} channel '{channelName}' was deleted 🚨🚨");
         UpdateBossmanLastSighting($"deleting {channelName} on Discord").Wait(_cancellationToken);
     }
 
@@ -887,7 +882,7 @@ public class BotServices
             channel.Type != DiscordChannelType.GuildStageVoice) return;
         var discordIcon = SettingsProvider.GetValueAsync(BuiltIn.Keys.DiscordIcon).Result;
         var channelName = channel.Name ?? "Unknown name";
-        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] New Discord {channel.Type.Humanize()} channel created: {channelName} 🚨🚨", true);
+        _chatBot.SendChatMessage($"[img]{discordIcon.Value}[/img] New Discord {channel.Type.Humanize()} channel created: {channelName} 🚨🚨");
         UpdateBossmanLastSighting($"creating {channelName} on Discord").Wait(_cancellationToken);
     }
     
@@ -899,7 +894,7 @@ public class BotServices
         }
         // Not caching this value as it won't harm it to have to look this up in even the worst spergout sesh
         var twitchIcon = SettingsProvider.GetValueAsync(BuiltIn.Keys.TwitchIcon).Result.Value;
-        _chatBot.SendChatMessage($"[img]{twitchIcon}[/img] {nick}: {message.TrimEnd('\r')}", true);
+        _chatBot.SendChatMessage($"[img]{twitchIcon}[/img] {nick}: {message.TrimEnd('\r')}");
         UpdateBossmanLastSighting("talking in Twitch chat").Wait(_cancellationToken);
     }
 
@@ -950,19 +945,16 @@ public class BotServices
             var bmt = new DateTimeOffset(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
                 TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time")), TimeZoneInfo.FindSystemTimeZoneById("Eastern Standard Time").BaseUtcOffset);
 
-            _chatBot.SendChatMessage(liveMessage,
-                true);
+            _chatBot.SendChatMessage(liveMessage);
             var flashMsg =
-                _chatBot.SendChatMessage($"Verified [b]True and Honest[/b] by @KenoGPT at {bmt:dddd h:mm:ss tt} BMT",
-                    true);
+                _chatBot.SendChatMessage($"Verified [b]True and Honest[/b] by @KenoGPT at {bmt:dddd h:mm:ss tt} BMT");
             _ = DiscordFlashText(flashMsg);
             UpdateBossmanLastSighting("going live on Discord").Wait(_cancellationToken);
             return;
         }
         if (message.Type == DiscordMessageType.StageEnd)
         {
-            _chatBot.SendChatMessage($"[img]{settings[BuiltIn.Keys.DiscordIcon].Value}[/img] {message.Author.GlobalName ?? message.Author.Username} just ended a stage called {message.Content} :lossmanjack:",
-                true);
+            _chatBot.SendChatMessage($"[img]{settings[BuiltIn.Keys.DiscordIcon].Value}[/img] {message.Author.GlobalName ?? message.Author.Username} just ended a stage called {message.Content} :lossmanjack:");
             UpdateBossmanLastSighting("ending a stage on Discord").Wait(_cancellationToken);
             return;
         }
@@ -990,7 +982,7 @@ public class BotServices
             }
         }
 
-        var sentMsg = _chatBot.SendChatMessage(result, TemporarilyBypassGambaSeshForDiscord);
+        var sentMsg = _chatBot.SendChatMessage(result);
         UpdateBossmanLastSighting("talking in Discord").Wait(_cancellationToken);
 
         // Transcribe voice messages in the background, then edit the sent message
@@ -1025,7 +1017,7 @@ public class BotServices
 
                     if (sentMsg.ChatMessageUuid != null)
                     {
-                        await _chatBot.KfClient.EditMessageAsync(sentMsg.ChatMessageUuid, edited);
+                        await _chatBot.KfClient.EditMessageAsync(sentMsg.ChatMessageUuid, edited, ct: _cancellationToken);
                     }
                 }
                 catch (Exception ex)
@@ -1060,11 +1052,11 @@ public class BotServices
         {
             if (seconds % 2 == 0)
             {
-                await _chatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid, $"[color={settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]{msg.Message}[/color]");
+                await _chatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid, $"[color={settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]{msg.Message}[/color]", ct: _cancellationToken);
             }
             else
             {
-                await _chatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid, $"[color={settings[BuiltIn.Keys.KiwiFarmsRedColor].Value}]{msg.Message}[/color]");
+                await _chatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid, $"[color={settings[BuiltIn.Keys.KiwiFarmsRedColor].Value}]{msg.Message}[/color]", ct: _cancellationToken);
             }
 
             await Task.Delay(1000, _cancellationToken);
@@ -1170,7 +1162,7 @@ public class BotServices
         }
         // There will be a check for live status but ignoring that while we deal with an emergency dice situation
         _chatBot.SendChatMessage($"{preamble} {bet.Username} just bet {bet.Amount} {bet.Currency} which paid out " +
-                                 $"[color={payoutColor}]{bet.Payout} {bet.Currency}[/color] ({bet.Multiplier}x) on {bet.GameName} 💰💰", true);
+                                 $"[color={payoutColor}]{bet.Payout} {bet.Currency}[/color] ({bet.Multiplier}x) on {bet.GameName} 💰💰");
     }
     
     private void OnWinnaBet(object sender, WinnaBetModel bet)
@@ -1186,8 +1178,7 @@ public class BotServices
         if (bet.Multiplier < 1) payoutColor = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
         _chatBot.SendChatMessage(
             $"🚨🚨 Winnafags! 🚨🚨 {bet.Username} just bet {bet.BetAmount:N} {bet.Currency} ({usd.BetAmount:C}) which paid out " +
-            $"[color={payoutColor}]{bet.Payout:N} {bet.Currency} ({usd.Payout:C})[/color] ({bet.Multiplier:N2} on {bet.GameName} 💰💰",
-            true);
+            $"[color={payoutColor}]{bet.Payout:N} {bet.Currency} ({usd.Payout:C})[/color] ({bet.Multiplier:N2} on {bet.GameName} 💰💰");
     }
 
     private void OnTwitchStreamStateUpdated(object sender, string channelName, bool isLive)
@@ -1200,7 +1191,7 @@ public class BotServices
 
         if (isLive)
         {
-            _chatBot.SendChatMessage($"[img]{settings[BuiltIn.Keys.TwitchIcon].Value}[/img] {bmjUsername} just went [b]LIVE[/b] on Twitch! https://www.twitch.tv/{bmjUsername} 🚨🚨", true);
+            _chatBot.SendChatMessage($"[img]{settings[BuiltIn.Keys.TwitchIcon].Value}[/img] {bmjUsername} just went [b]LIVE[/b] on Twitch! https://www.twitch.tv/{bmjUsername} 🚨🚨");
             if (settings[BuiltIn.Keys.CaptureEnabled].ToBoolean())
             {
                 _logger.Info("Capturing Bossman's stream");
@@ -1227,7 +1218,7 @@ public class BotServices
             UpdateBossmanLastSighting("going live on Twitch").Wait(_cancellationToken);
             return;
         }
-        _chatBot.SendChatMessage($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} is no longer live! :lossmanjack:", true);
+        _chatBot.SendChatMessage($"{settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} is no longer live! :lossmanjack:");
         UpdateBossmanLastSighting("ending stream on Twitch").Wait(_cancellationToken);
     }
     
@@ -1261,8 +1252,7 @@ public class BotServices
         _chatBot.SendChatMessage(
             $"🚨🚨 CHIPS BROS 🚨🚨 {settings[BuiltIn.Keys.TwitchBossmanJackUsername].Value} just bet [plain]{bet.Amount:N} {bet.Currency!.ToUpper()} " +
             $"({bet.Amount * bet.CurrencyPrice:C}) which paid out [/plain][color={payoutColor}][plain]{bet.Winnings:N} {bet.Currency.ToUpper()} " +
-            $"({bet.Winnings * bet.CurrencyPrice:C})[/plain][/color] [plain]({bet.Multiplier:N}x) on {bet.GameTitle}[/plain] 💰💰",
-            true);
+            $"({bet.Winnings * bet.CurrencyPrice:C})[/plain][/color] [plain]({bet.Multiplier:N}x) on {bet.GameTitle}[/plain] 💰💰");
     }
     
     private void OnPusherWsReconnected(object sender, ReconnectionInfo reconnectionInfo)
@@ -1363,7 +1353,7 @@ public class BotServices
             identity = "@" + channel.User.KfUsername;
         }
         _chatBot.SendChatMessage(
-            $"{identity} is live! {e.Livestream.SessionTitle} {channel.StreamUrl}", true);
+            $"{identity} is live! {e.Livestream.SessionTitle} {channel.StreamUrl}");
 
         if (channel.AutoCapture && settings[BuiltIn.Keys.CaptureEnabled].ToBoolean())
         {
@@ -1410,7 +1400,7 @@ public class BotServices
             }
         }
         
-        _chatBot.SendChatMessage($"{identity} is live! {data.EventTitle} {url}", true);
+        _chatBot.SendChatMessage($"{identity} is live! {data.EventTitle} {url}");
         if (channel.AutoCapture && settings[BuiltIn.Keys.CaptureEnabled].ToBoolean())
         {
             _logger.Info($"{channel.StreamUrl} is configured to auto capture");
@@ -1466,7 +1456,7 @@ public class BotServices
         }
 
         _chatBot.SendChatMessage(
-            $"{identity} is no longer live! :lossmanjack:", true);
+            $"{identity} is no longer live! :lossmanjack:");
     }
 
     public async Task<bool> CheckBmjIsLive()
@@ -1503,15 +1493,15 @@ public class BotServices
 
         if (video.Snippet.LiveBroadcastContent == "live")
         {
-            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has gone live! {data.Title} {data.Url}", true).Wait(_cancellationToken);
+            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has gone live! {data.Title} {data.Url}").Wait(_cancellationToken);
         }
         else if (video.Snippet.LiveBroadcastContent == "upcoming")
         {
-            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has scheduled a live stream! {data.Title} {data.Url}", true).Wait(_cancellationToken);
+            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has scheduled a live stream! {data.Title} {data.Url}").Wait(_cancellationToken);
         }
         else if (video.Snippet.LiveBroadcastContent == "none")
         {
-            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has uploaded a new video! {data.Title} {data.Url}", true).Wait(_cancellationToken);
+            _chatBot.SendChatMessageAsync($"@{video.Snippet.ChannelTitle} has uploaded a new video! {data.Title} {data.Url}").Wait(_cancellationToken);
         }
         else
         {

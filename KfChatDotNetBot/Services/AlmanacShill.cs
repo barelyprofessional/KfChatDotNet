@@ -17,7 +17,9 @@ public class AlmanacShill(ChatBot kfChatBot) : IDisposable
         {
             _logger.Info("Time to shill the almanac in chat");
             var text = await SettingsProvider.GetValueAsync(BuiltIn.Keys.BotAlmanacText);
-            await kfChatBot.SendChatMessageAsync($":!: {text.Value}", true);
+            // Said outright as this loop can be started by a command, and one invoked from a direct or group chat
+            // would otherwise have it shilling in there from then on
+            await kfChatBot.SendChatMessageAsync($":!: {text.Value}", roomUuid: kfChatBot.RoomUuid);
         }
     }
 

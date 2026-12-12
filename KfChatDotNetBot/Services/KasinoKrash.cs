@@ -79,8 +79,7 @@ public class KasinoKrash : IDisposable
         var newBalance = await Money.NewWagerAsync(krashBet.Gambler.Id, krashBet.Wager, payout, WagerGame.Krash, ct: _ct);
         var green = await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsGreenColor);
         await _kfChatBot.SendChatMessageAsync(
-            $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi}x!",
-            true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi}x!", autoDeleteAfter: TimeSpan.FromSeconds(10));
         if (_kfChatBot.BotServices.KasinoShop != null)
         {
             await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(krashBet.Gambler, WagerGame.Krash, krashBet.Wager,
@@ -124,11 +123,11 @@ public class KasinoKrash : IDisposable
         if (TheGame == null)
         {
             await RemoveKrashState();
-            await _kfChatBot.SendChatMessageAsync("Krash error 1", true);
+            await _kfChatBot.SendChatMessageAsync("Krash error 1");
             return;
         }
         var msg = await _kfChatBot.SendChatMessageAsync(
-            $"{TheGame.Creator.User.FormatUsername()} started a Krash! You have 30 seconds to place your bets. [ditto]!krash[/ditto] <amount> <optional multi>", true);
+            $"{TheGame.Creator.User.FormatUsername()} started a Krash! You have 30 seconds to place your bets. [ditto]!krash[/ditto] <amount> <optional multi>");
         var preGameTimer = TimeSpan.FromSeconds(30);
         var interval = TimeSpan.FromSeconds(1);
         var timer = new PeriodicTimer(interval);
@@ -145,7 +144,7 @@ public class KasinoKrash : IDisposable
                 bets += "[br]";
             }
             await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!,
-                $"{TheGame.Creator.User.FormatUsername()} started a Krash! You have [b]{preGameTimer}[/b] to place your bets. [ditto]!krash[/ditto] <amount> <optional multi>[br]{bets}");
+                $"{TheGame.Creator.User.FormatUsername()} started a Krash! You have [b]{preGameTimer}[/b] to place your bets. [ditto]!krash[/ditto] <amount> <optional multi>[br]{bets}", ct: _ct);
             preGameTimer -= interval;
             if (preGameTimer <= TimeSpan.Zero)
             {
@@ -163,7 +162,7 @@ public class KasinoKrash : IDisposable
         //change these to change the speed of the game
         var growthRate = 1.02m;
         var growthAcceleration = 1.00185m;
-        await _kfChatBot.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!);
+        await _kfChatBot.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!, ct: _ct);
         var green = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsGreenColor)).Value;
         var red = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsRedColor)).Value;
         msg = await _kfChatBot.SendChatMessageAsync($"[center][b][size=200][color=limegreen]{Math.Truncate(TheGame.CurrentMulti*100)/100.0m}x");
@@ -173,14 +172,14 @@ public class KasinoKrash : IDisposable
         while (await timer.WaitForNextTickAsync(_ct))
         {
             TheGame.KrashAccepted = true;
-            await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={green}]{Math.Truncate(TheGame.CurrentMulti*100)/100}x");
+            await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={green}]{Math.Truncate(TheGame.CurrentMulti*100)/100}x", ct: _ct);
             TheGame.CurrentMulti += defaultGrowth;
             defaultGrowth *= growthRate;
             growthRate *= growthAcceleration;
             if (TheGame.CurrentMulti >= TheGame.FinalMulti) break;
         }
         //at this point the game crashes and everybody who did not cash out or pre bet on a multi will have balance subtracted, winners will be paid out.
-        await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={red}]{TheGame.FinalMulti}x");
+        await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={red}]{TheGame.FinalMulti}x", ct: _ct);
         TheGame.KrashAccepted = false;
         while (TheGame.Bets.Count >= 1)
         {
@@ -191,8 +190,7 @@ public class KasinoKrash : IDisposable
                 if (freshBalance < 1)
                 {
                     await _kfChatBot.SendChatMessageAsync(
-                        $"{bet.Gambler.User.FormatUsername()}, bet nullified due to lack of balance.",
-                        true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                        $"{bet.Gambler.User.FormatUsername()}, bet nullified due to lack of balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 }
                 else
                 {
@@ -200,8 +198,7 @@ public class KasinoKrash : IDisposable
                     var ratio = freshBalance / bet.Wager;
                     bet.Wager *= ratio;
                     await _kfChatBot.SendChatMessageAsync(
-                        $"{bet.Gambler.User.FormatUsername()}, due to your poor gambling skills, your bet was scaled down to {await bet.Wager.FormatKasinoCurrencyAsync()} to match your remaining balance.",
-                        true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                        $"{bet.Gambler.User.FormatUsername()}, due to your poor gambling skills, your bet was scaled down to {await bet.Wager.FormatKasinoCurrencyAsync()} to match your remaining balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 }
             }
             else if (bet.Multi <= TheGame.FinalMulti && bet.Multi != -1)
@@ -210,8 +207,7 @@ public class KasinoKrash : IDisposable
                 var payout = bet.Multi * bet.Wager - bet.Wager;
                 var newBalance = await Money.NewWagerAsync(bet.Gambler.Id, bet.Wager, payout, WagerGame.Krash, ct: _ct);
                 await _kfChatBot.SendChatMessageAsync(
-                    $"{bet.Gambler.User.FormatUsername()}, you [color={green}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()}!",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                    $"{bet.Gambler.User.FormatUsername()}, you [color={green}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 if (_kfChatBot.BotServices.KasinoShop != null)
                 {
                     await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
@@ -223,8 +219,7 @@ public class KasinoKrash : IDisposable
                 //automatically lose, no pre entered multi or it was greater than the final multi and failed to cash out
                 var newBalance = await Money.NewWagerAsync(bet.Gambler.Id, bet.Wager, -bet.Wager, WagerGame.Krash, ct: _ct);
                 await _kfChatBot.SendChatMessageAsync(
-                    $"{bet.Gambler.User.FormatUsername()}, you [color={red}][b]lost[/b][/color] {await bet.Wager.FormatKasinoCurrencyAsync()}!",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                    $"{bet.Gambler.User.FormatUsername()}, you [color={red}][b]lost[/b][/color] {await bet.Wager.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 if (_kfChatBot.BotServices.KasinoShop != null)
                 {
                     await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
@@ -237,7 +232,7 @@ public class KasinoKrash : IDisposable
         HOUSE_EDGE = 0.98m;
         //now close the game
         await Task.Delay(10000, _ct);
-        await _kfChatBot.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!);
+        await _kfChatBot.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!, ct: _ct);
         await RemoveKrashState();
     }
 

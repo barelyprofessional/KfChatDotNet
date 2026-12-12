@@ -22,7 +22,6 @@ public class AddImageCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -38,19 +37,19 @@ public class AddImageCommand : ICommand
         if (!imageKeys.Contains(key))
         {
             await botInstance.SendChatMessageAsync(
-                $"Key you specified is not supported. Available keys are: {imageKeys.Humanize()}", true);
+                $"Key you specified is not supported. Available keys are: {imageKeys.Humanize()}");
             return;
         }
 
         if (!niggerMode && await db.Images.AnyAsync(i => i.Key == key && i.Url == url, ctx))
         {
-            await botInstance.SendChatMessageAsync("This image already exists in the database with this key", true);
+            await botInstance.SendChatMessageAsync("This image already exists in the database with this key");
             return;
         }
         
         if (!Uri.TryCreate(url, UriKind.Absolute, out _))
         {
-            await botInstance.SendWhisperAsync(user.KfId, $"The URL '{url}' you provided is not valid");
+            await botInstance.ReplyToUser(message, $"The URL '{url}' you provided is not valid");
             return;
         }
 
@@ -65,7 +64,7 @@ public class AddImageCommand : ICommand
         var count = await db.Images.Where(i => i.Key == key).CountAsync(cancellationToken: ctx);
         await db.SaveChangesAsync(ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, you added the following media to the {key} carousel which now has {count:N0} images[spoiler=\"Image\"][img]{url}[/img]", true);
+            $"{user.FormatUsername()}, you added the following media to the {key} carousel which now has {count:N0} images[spoiler=\"Image\"][img]{url}[/img]");
     }
 }
 
@@ -79,7 +78,6 @@ public class AddImageTagsCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -91,28 +89,26 @@ public class AddImageTagsCommand : ICommand
         if (image == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, the image ID you specified does not exist", true,
+                $"{user.FormatUsername()}, the image ID you specified does not exist",
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
 
         if (tags.Any(tag => tag.Length > 50))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, tag length limit is 50 characters",
-                true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, tag length limit is 50 characters");
             return;
         }
 
         image.TagList = image.TagList.Concat(tags).Distinct().ToList();
         if (image.TagList.Count > 50)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {id} has a shitload of tags already!",
-                true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {id} has a shitload of tags already!");
             return;
         }
         await db.SaveChangesAsync(ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, updated tags for image ID {id} with {image.TagList.Humanize()}", true);
+            $"{user.FormatUsername()}, updated tags for image ID {id} with {image.TagList.Humanize()}");
     }
 }
 
@@ -125,7 +121,6 @@ public class UntagImageCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -135,7 +130,7 @@ public class UntagImageCommand : ICommand
         if (image == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, the image ID you specified does not exist", true,
+                $"{user.FormatUsername()}, the image ID you specified does not exist",
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -143,7 +138,7 @@ public class UntagImageCommand : ICommand
         image.TagList = [];
         await db.SaveChangesAsync(ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, removed tags from {id}", true);
+            $"{user.FormatUsername()}, removed tags from {id}");
     }
 }
 
@@ -156,7 +151,6 @@ public class RemoveImageCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -168,21 +162,21 @@ public class RemoveImageCommand : ICommand
         if (!imageKeys.Contains(key))
         {
             await botInstance.SendChatMessageAsync(
-                $"Key you specified is not supported. Available keys are: {string.Join(' ', imageKeys)}", true);
+                $"Key you specified is not supported. Available keys are: {string.Join(' ', imageKeys)}");
             return;
         }
 
         var image = await db.Images.FirstOrDefaultAsync(i => i.Key == key && i.Url == url, ctx);
         if (image == null)
         {
-            await botInstance.SendChatMessageAsync("This image isn't in the database with this key", true);
+            await botInstance.SendChatMessageAsync("This image isn't in the database with this key");
             return;
         }
 
         db.Images.Remove(image);
         await db.SaveChangesAsync(ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, you removed the following media from the {key} carousel[spoiler=\"Image\"][img]{url}[/img]", true);
+            $"{user.FormatUsername()}, you removed the following media from the {key} carousel[spoiler=\"Image\"][img]{url}[/img]");
     }
 }
 
@@ -201,7 +195,6 @@ public class ListImageCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(15)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -213,7 +206,7 @@ public class ListImageCommand : ICommand
         if (!imageKeys.Contains(key))
         {
             await botInstance.SendChatMessageAsync(
-                $"Key you specified is not supported. Available keys are: {imageKeys.Humanize()}", true);
+                $"Key you specified is not supported. Available keys are: {imageKeys.Humanize()}");
             return;
         }
 
@@ -229,7 +222,7 @@ public class ListImageCommand : ICommand
             }
 
             var paste = await Zipline.Upload(content, new MediaTypeHeaderValue("text/plain"), "1d", ctx);
-            await botInstance.SendChatMessageAsync($"List of images for {key}: {paste}", true);
+            await botInstance.SendChatMessageAsync($"List of images for {key}: {paste}");
             return;
         }
 
@@ -242,8 +235,7 @@ public class ListImageCommand : ICommand
             result += $"[br]{i}: {image.Url} (ID: {image.Id}) (Last seen {ts.TotalDays:N0}d{ts.Hours:N0}h{ts.Minutes:N0}m{ts.Seconds:N0}s ago)";
         }
 
-        await botInstance.SendChatMessagesAsync(result.FancySplitMessage(partSeparator: "[br]"),
-            bypassSeshDetect: true);
+        await botInstance.SendChatMessagesAsync(result.FancySplitMessage(partSeparator: "[br]"));
     }
 }
 
@@ -256,7 +248,6 @@ public class ManageImageKeyCommand : ICommand
     public UserRight RequiredRight => UserRight.Admin;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => true;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -269,13 +260,13 @@ public class ManageImageKeyCommand : ICommand
         {
             if (imageKeys.Contains(key))
             {
-                await botInstance.ReplyToUser(message, $"Key \"{key}\" is already in the acceptable keys list", true);
+                await botInstance.ReplyToUser(message, $"Key \"{key}\" is already in the acceptable keys list");
                 return;
             }
             imageKeys.Add(key);
             await SettingsProvider.SetValueAsync(BuiltIn.Keys.BotImageAcceptableKeys, JsonSerializer.Serialize(imageKeys));
             await botInstance.ReplyToUser(message,
-                $"Added key \"{key}\" to acceptable image keys. Current keys: {imageKeys.Humanize()}", true);
+                $"Added key \"{key}\" to acceptable image keys. Current keys: {imageKeys.Humanize()}");
             return;
         }
 
@@ -284,17 +275,17 @@ public class ManageImageKeyCommand : ICommand
             if (!imageKeys.Contains(key))
             {
                 await botInstance.ReplyToUser(message,
-                    $"Key \"{key}\" is not in the acceptable keys list. Current keys: {imageKeys.Humanize()}", true);
+                    $"Key \"{key}\" is not in the acceptable keys list. Current keys: {imageKeys.Humanize()}");
                 return;
             }
             imageKeys.Remove(key);
             await SettingsProvider.SetValueAsync(BuiltIn.Keys.BotImageAcceptableKeys, JsonSerializer.Serialize(imageKeys));
             await botInstance.ReplyToUser(message,
-                $"Removed key \"{key}\" from acceptable image keys. Current keys: {imageKeys.Humanize()}", true);
+                $"Removed key \"{key}\" from acceptable image keys. Current keys: {imageKeys.Humanize()}");
             return;
         }
 
-        await botInstance.ReplyToUser(message, $"Operation '{operation}' not supported", true);
+        await botInstance.ReplyToUser(message, $"Operation '{operation}' not supported");
     }
 }
 
@@ -316,7 +307,6 @@ public class GetRandomImage : ICommand
         MaxInvocations = 7,
         Flags = RateLimitFlags.UseEntireMessage | RateLimitFlags.NoResponse
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -339,7 +329,7 @@ public class GetRandomImage : ICommand
 
         if (key == "sloppa" && user.UserRight < UserRight.TrueAndHonest)
         {
-            await botInstance.SendWhisperAsync(user.KfId, $"{user.FormatUsername()}, sloppa requires at least {UserRight.TrueAndHonest.Humanize()}");
+            await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, sloppa requires at least {UserRight.TrueAndHonest.Humanize()}");
             return;
         }
         var settings = await SettingsProvider.GetMultipleValuesAsync([
@@ -364,7 +354,7 @@ public class GetRandomImage : ICommand
             if (selection.Count == 0)
             {
                 RateLimitService.RemoveMostRecentEntry(user, this);
-                await botInstance.SendChatMessageAsync($"No image in {key} matched \"{searchTerm}\"", true);
+                await botInstance.SendChatMessageAsync($"No image in {key} matched \"{searchTerm}\"");
                 return;
             }
         }
@@ -415,6 +405,6 @@ public class GetRandomImage : ICommand
         }
 
         var result = $"[img]{image.Url}[/img]{tagNag}[br]{imageMeta}";
-        await botInstance.SendChatMessageAsync(result, true, autoDeleteAfter: timeToDeletion);
+        await botInstance.SendChatMessageAsync(result, autoDeleteAfter: timeToDeletion);
     }
 }

@@ -16,12 +16,11 @@ public class GetRestreamCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
         var url = await SettingsProvider.GetValueAsync(BuiltIn.Keys.RestreamUrl);
-        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, restream URL: {url.Value}", true);
+        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, restream URL: {url.Value}");
     }
 }
 
@@ -35,12 +34,11 @@ public class SetRestreamCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
         await SettingsProvider.SetValueAsync(BuiltIn.Keys.RestreamUrl, arguments["url"].Value);
-        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, updated URL", true);
+        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, updated URL");
     }
 }
 
@@ -54,7 +52,6 @@ public class SelfPromoCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -63,14 +60,14 @@ public class SelfPromoCommand : ICommand
         var streams = await db.Streams.Where(s => s.User == user).ToListAsync(ctx);
         if (streams.Count == 0)
         {
-            await botInstance.SendChatMessageAsync("You have no streams", true);
+            await botInstance.SendChatMessageAsync("You have no streams");
             return;
         }
         
         var streamList = streams.Aggregate(string.Empty, (current, stream) => current + $"[br]- {stream.StreamUrl}");
 
         await botInstance.SendChatMessageAsync(
-            $"@{user.KfUsername} is a weirdo who streams a lot. His channels are at: {streamList}", true);
+            $"@{user.KfUsername} is a weirdo who streams a lot. His channels are at: {streamList}");
     }
 }
 
@@ -84,11 +81,10 @@ public class GetRestreamPlainCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
         var url = await SettingsProvider.GetValueAsync(BuiltIn.Keys.RestreamUrl);
-        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, restream URL: [plain]{url.Value}", true);
+        await botInstance.SendChatMessageAsync($"{message.Author.FormatUsername()}, restream URL: [plain]{url.Value}");
     }
 }

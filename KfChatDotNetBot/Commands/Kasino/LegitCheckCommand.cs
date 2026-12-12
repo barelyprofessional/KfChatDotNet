@@ -37,7 +37,6 @@ public class LegitCheckCommand : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(30)
     };
-    public bool WhisperCanInvoke => false;
 
     // Minimum wagers required for a game to be considered for "luckiest game"
     // This prevents small sample sizes from skewing results (e.g., 1 win on 1 bet = 200% RTP)
@@ -57,8 +56,7 @@ public class LegitCheckCommand : ICommand
             if (chatUser == null)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, couldn't find that user in chat. They must be present in chat to look up by username.",
-                    true);
+                    $"{user.FormatUsername()}, couldn't find that user in chat. They must be present in chat to look up by username.");
                 return;
             }
             targetUser = await db.Users.FirstOrDefaultAsync(u => u.KfId == chatUser.Id, ctx);
@@ -75,8 +73,7 @@ public class LegitCheckCommand : ICommand
 
         if (targetUser == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, that user doesn't exist.",
-                true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, that user doesn't exist.");
             return;
         }
 
@@ -96,7 +93,7 @@ public class LegitCheckCommand : ICommand
             if (gambler == null)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, {targetUser.KfUsername} has never played at the kasino.", true);
+                    $"{user.FormatUsername()}, {targetUser.KfUsername} has never played at the kasino.");
                 return;
             }
             gamblerIds.Add(gambler.Id);
@@ -106,7 +103,7 @@ public class LegitCheckCommand : ICommand
         if (gamblerIds.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {targetUser.KfUsername} has never played at the kasino.", true);
+                $"{user.FormatUsername()}, {targetUser.KfUsername} has never played at the kasino.");
             return;
         }
 
@@ -118,7 +115,7 @@ public class LegitCheckCommand : ICommand
         if (wagers.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {targetUser.KfUsername} has no completed kasino wagers on record.", true);
+                $"{user.FormatUsername()}, {targetUser.KfUsername} has no completed kasino wagers on record.");
             return;
         }
 
@@ -170,7 +167,7 @@ public class LegitCheckCommand : ICommand
                 $" | Luckiest: {gameName} ({luckiestGame.Rtp:F2}% RTP, {luckiestGame.WagerCount:N0} wagers, {await luckiestGame.TotalWagered.FormatKasinoCurrencyAsync()} wagered)";
         }
 
-        await botInstance.SendChatMessageAsync(response, true);
+        await botInstance.SendChatMessageAsync(response);
     }
 
     /// <summary>

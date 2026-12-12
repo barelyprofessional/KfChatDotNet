@@ -257,7 +257,7 @@ public class KasinoMines
         await GetSavedGames(gamblerId);
         var game = ActiveGames[gamblerId];
         game.LastInteracted = DateTimeOffset.UtcNow;
-        var msg = await _kfChatBot.SendChatMessageAsync($"{game.ToString()}", true);
+        var msg = await _kfChatBot.SendChatMessageAsync($"{game.ToString()}");
         await _kfChatBot.WaitForChatMessageAsync(msg);
         await game.ResetMessage(msg);
         ActiveGames[gamblerId] = game;
@@ -340,7 +340,7 @@ public class KasinoMines
         var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
         
         await _kfChatBot.SendChatMessageAsync(
-            $"{game.Creator.User.FormatUsername()}, you won {await payout.FormatKasinoCurrencyAsync()} from your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems while avoiding {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+            $"{game.Creator.User.FormatUsername()}, you won {await payout.FormatKasinoCurrencyAsync()} from your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems while avoiding {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
         await RemoveGame(game.Creator.Id);
     }
         
@@ -374,7 +374,7 @@ public class KasinoMines
 
         if (validBets.Count == 0)
         {
-            await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, unable to generate valid betting positions, game closed.", true, autoDeleteAfter: TimeSpan.FromSeconds(5));
+            await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, unable to generate valid betting positions, game closed.", autoDeleteAfter: TimeSpan.FromSeconds(5));
             return false;
         }
 
@@ -382,13 +382,12 @@ public class KasinoMines
         {
             count = numGems;
             await _kfChatBot.SendChatMessageAsync(
-                $"{game.Creator.User.FormatUsername()}, there are only {numGems} gems left, so you bet on {count} gems, and will automatically cash out if you win.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(5));
+                $"{game.Creator.User.FormatUsername()}, there are only {numGems} gems left, so you bet on {count} gems, and will automatically cash out if you win.", autoDeleteAfter: TimeSpan.FromSeconds(5));
             cashOut = true;
         }
         else if (count == numGems && cashOut == false)
         {
-            await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, you bet on all gems, so you will automatically cash out if you win.", true, autoDeleteAfter: TimeSpan.FromSeconds(5));
+            await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, you bet on all gems, so you will automatically cash out if you win.", autoDeleteAfter: TimeSpan.FromSeconds(5));
             cashOut = true;
         }
 
@@ -441,7 +440,7 @@ public class KasinoMines
                 }
             }
 
-            var invalidBetMsg = await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, checking bets...", true);
+            var invalidBetMsg = await _kfChatBot.SendChatMessageAsync($"{game.Creator.User.FormatUsername()}, checking bets...");
             await _kfChatBot.WaitForChatMessageAsync(invalidBetMsg);
             foreach (var bet in coords)
             {
@@ -487,8 +486,7 @@ public class KasinoMines
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
                 await _kfChatBot.SendChatMessageAsync(
-                    $"{game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+                    $"{game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
                 await RemoveGame(gamblerId);
                 return false;
             }
@@ -504,8 +502,7 @@ public class KasinoMines
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
                 await _kfChatBot.SendChatMessageAsync(
-                    $"R! {game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}",
-                    true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+                    $"R! {game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
                 await RemoveGame(gamblerId);
                 return false;
             }

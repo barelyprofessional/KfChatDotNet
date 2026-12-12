@@ -21,7 +21,6 @@ public class TempExcludeCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -29,14 +28,14 @@ public class TempExcludeCommand : ICommand
         await using var db = new ApplicationDbContext();
         if (!arguments.TryGetValue("user_id", out var userId))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !admin kasino exclude user_id seconds", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !admin kasino exclude user_id seconds");
             return;
         }
 
         var targetUser = await db.Users.FirstOrDefaultAsync(x => x.KfId == Convert.ToInt32(userId.Value), cancellationToken: ctx);
         if (targetUser == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, couldn't find user with that ID", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, couldn't find user with that ID");
             return;
         }
 
@@ -51,7 +50,7 @@ public class TempExcludeCommand : ICommand
         if (targetGambler == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {targetUser.KfUsername} can't be excluded as he's banned.", true);
+                $"{user.FormatUsername()}, {targetUser.KfUsername} can't be excluded as he's banned.");
             return;
         }
         targetGambler = await db.Gamblers.FirstOrDefaultAsync(x => x.Id == targetGambler.Id, cancellationToken: ctx);
@@ -60,8 +59,7 @@ public class TempExcludeCommand : ICommand
         if (activeExclusion != null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {targetUser.KfUsername} is already excluded until {activeExclusion.Expires}",
-                true);
+                $"{user.FormatUsername()}, {targetUser.KfUsername} is already excluded until {activeExclusion.Expires}");
             return;
         }
 
@@ -73,7 +71,7 @@ public class TempExcludeCommand : ICommand
             Source = ExclusionSource.Administrative
         }, ctx);
         await db.SaveChangesAsync(ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, excluded {targetUser.KfUsername} for {exclusionTime.Humanize()}", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, excluded {targetUser.KfUsername} for {exclusionTime.Humanize()}");
     }
 }
 
@@ -89,7 +87,6 @@ public class KasinoGameToggleCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -97,7 +94,7 @@ public class KasinoGameToggleCommand : ICommand
         if (!arguments.TryGetValue("action", out var actionArg))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, usage: !admin kasino <game|all> enable|disable", true);
+                $"{user.FormatUsername()}, usage: !admin kasino <game|all> enable|disable");
             return;
         }
 
@@ -132,7 +129,7 @@ public class KasinoGameToggleCommand : ICommand
             }
             
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, all {allGameSettings.Count} Kasino games have been {status}.", true);
+                $"{user.FormatUsername()}, all {allGameSettings.Count} Kasino games have been {status}.");
             return;
         }
         
@@ -146,8 +143,7 @@ public class KasinoGameToggleCommand : ICommand
         if (matchedSetting is null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, unknown game '{gameName}'. Use '!admin kasino games' to see available games, or use 'all' to toggle all games.",
-                true);
+                $"{user.FormatUsername()}, unknown game '{gameName}'. Use '!admin kasino games' to see available games, or use 'all' to toggle all games.");
             return;
         }
         
@@ -157,7 +153,7 @@ public class KasinoGameToggleCommand : ICommand
         var gameDisplayName = match.Groups["game"].Value.Humanize();
         
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, {gameDisplayName} has been {status}.", true);
+            $"{user.FormatUsername()}, {gameDisplayName} has been {status}.");
     }
 }
 
@@ -172,7 +168,6 @@ public class KasinoGameListCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -209,6 +204,6 @@ public class KasinoGameListCommand : ICommand
             response += $"{gameName}: {status}[br]";
         }
 
-        await botInstance.SendChatMessageAsync(response, true);
+        await botInstance.SendChatMessageAsync(response);
     }
 }

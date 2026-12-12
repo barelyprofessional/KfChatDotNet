@@ -1,13 +1,9 @@
-
-using System.Net.Http.Headers;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Services;
 using KfChatDotNetBot.Settings;
-using RandN;
-using RandN.Compat;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
@@ -30,7 +26,6 @@ public class CoinflipCommand : ICommand
         Window = TimeSpan.FromSeconds(15)
     };
 
-    public bool WhisperCanInvoke => false;
     private static double _houseEdge = 0.015; // house edge hack?
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
@@ -46,14 +41,13 @@ public class CoinflipCommand : ICommand
         {
             var gameDisabledCleanupDelay = TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, coinflip is currently disabled.",
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, coinflip is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
 
         var cleanupDelay = TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoCoinflipCleanupDelay].ToType<int>());
@@ -61,8 +55,7 @@ public class CoinflipCommand : ICommand
         if (!arguments.TryGetValue("amount", out var amount))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough arguments. !coinflip <wager> <heads|tails>",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough arguments. !coinflip <wager> <heads|tails>", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -70,8 +63,7 @@ public class CoinflipCommand : ICommand
         if (!arguments.TryGetValue("choice", out var choice))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough arguments. !coinflip <wager> <heads|tails>",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough arguments. !coinflip <wager> <heads|tails>", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -81,8 +73,7 @@ public class CoinflipCommand : ICommand
         if (wager <= 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your wager must be greater than zero.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your wager must be greater than zero.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -94,8 +85,7 @@ public class CoinflipCommand : ICommand
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -112,15 +102,14 @@ public class CoinflipCommand : ICommand
             // won
             var coinflipAnimation = GetCoinFlipAnimationUrl(choiceStr);
 
-            await botInstance.SendChatMessageAsync($"[IMG]{coinflipAnimation}[/IMG]", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"[IMG]{coinflipAnimation}[/IMG]", autoDeleteAfter: cleanupDelay);
             await Task.Delay(1500, ctx);
 
             var effect = wager;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, effect, WagerGame.CoinFlip, ct: ctx);
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON![/COLOR][/B] " +
-                $"You won {await effect.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}",
-                true, autoDeleteAfter: cleanupDelay);
+                $"You won {await effect.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -128,14 +117,13 @@ public class CoinflipCommand : ICommand
         bool isJacky = rolled > 0.5; // would've won without house edge
         var coinflipAnimationURL = GetCoinFlipAnimationUrl("heads" == choiceStr ? "tails" : "heads", isJacky);
 
-        await botInstance.SendChatMessageAsync($"[IMG]{coinflipAnimationURL}[/IMG]", true, autoDeleteAfter: cleanupDelay);
+        await botInstance.SendChatMessageAsync($"[IMG]{coinflipAnimationURL}[/IMG]", autoDeleteAfter: cleanupDelay);
         await Task.Delay(1500, ctx);
 
         newBalance = await Money.NewWagerAsync(gambler.Id, wager, -wager, WagerGame.CoinFlip, ct: ctx);
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST![/COLOR][/B] " +
-            $"Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}",
-            true, autoDeleteAfter: cleanupDelay);
+            $"Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
     }
 
     private static string GetCoinFlipAnimationUrl(string choiceStr, bool isJacky = false)

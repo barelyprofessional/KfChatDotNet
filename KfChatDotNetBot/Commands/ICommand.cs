@@ -12,8 +12,12 @@ public interface ICommand
     UserRight RequiredRight { get; }
     TimeSpan Timeout { get; }
     RateLimitOptionsModel? RateLimitOptions { get; }
-    [Obsolete(ChatBot.WhispersGoneMessage)]
-    bool WhisperCanInvoke { get; }
+    /// <summary>
+    /// The sorts of room this command can be invoked from. Everywhere unless the command says otherwise, e.g.
+    /// <c>public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;</c> for a game the whole room
+    /// plays together, or <c>SupportedRoomTypes.Public | SupportedRoomTypes.Group</c>
+    /// </summary>
+    SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.All;
 
     Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx);
 }

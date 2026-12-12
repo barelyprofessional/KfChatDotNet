@@ -46,7 +46,8 @@ public enum ChatAdmissionFailure
     /// <summary>The ticket provider you supplied threw</summary>
     TicketProviderFailed,
     /// <summary>
-    /// A challenge (203) is standing in the way and it couldn't be solved, or there's no challenge solver configured
+    /// A challenge (a 203, or a 401 saying challenge_required) is standing in the way and it couldn't be solved, or
+    /// there's no challenge solver configured
     /// </summary>
     ChallengeFailed
 }
@@ -72,6 +73,10 @@ public class ChatRoomJoinedModel
     public bool Resumed { get; set; }
     /// <summary>The room's message of the day at the time of joining, null if nothing is pinned</summary>
     public ChatMotdModel? Motd { get; set; }
+    /// <summary>The stream featured in the room at the time of joining, null if there isn't one</summary>
+    public ChatStreamModel? Stream { get; set; }
+    /// <summary>Who's in the room and what sort it is, if it's a side room. Null for listed rooms</summary>
+    public ChatSideRoomModel? SideRoom { get; set; }
 }
 
 /// <summary>
@@ -138,6 +143,11 @@ public class ChatCommandResultModel
     public required ChatCommandStatus Status { get; set; }
     public string? Code { get; set; }
     public string? MessageUuid { get; set; }
+    /// <summary>
+    /// The UUID the operation was sent under. For a sanction this is also the UUID of the sanction itself, which is
+    /// what lifting it again takes
+    /// </summary>
+    public string? OperationUuid { get; set; }
     public long? RoomSeq { get; set; }
     public long? MessageStateSeq { get; set; }
     public bool Success => Status == ChatCommandStatus.Applied;

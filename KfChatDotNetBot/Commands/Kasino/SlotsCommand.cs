@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using RandN;
 using RandN.Compat;
@@ -38,7 +39,6 @@ public class SlotsCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(15)
     };
-    public bool WhisperCanInvoke => false;
 
     private decimal HOUSE_EDGE = (decimal)0.98;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
@@ -48,9 +48,10 @@ public class SlotsCommand : ICommand
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay, BuiltIn.Keys.KasinoSlotsEnabled
         ]);
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        // Only delete the user's bet message if it was a public room
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
         // Check if slots is enabled
         var slotsEnabled = (settings[BuiltIn.Keys.KasinoSlotsEnabled]).ToBoolean();
@@ -58,16 +59,14 @@ public class SlotsCommand : ICommand
         {
             var gameDisabledCleanupDelay= TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, slots is currently disabled.", 
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, slots is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
         if (!arguments.TryGetValue("amount", out var amount)) //if user just enters !keno
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you need to bet something to play. !slots [bet]",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                $"{user.FormatUsername()}, you need to bet something to play. !slots [bet]", autoDeleteAfter: TimeSpan.FromSeconds(30));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -78,15 +77,15 @@ public class SlotsCommand : ICommand
 
         if (spins < 1 || spins > 10)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()} you can only do between 1 and 10 spins.", true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()} you can only do between 1 and 10 spins.", autoDeleteAfter: TimeSpan.FromSeconds(30));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
         
 
-        var wager = Convert.ToDecimal(amount.Value);
+        var wager = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
         if (wager < (decimal)0.01){
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()} you must bet a minimum of $0.01 KKK", true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()} you must bet a minimum of $0.01 KKK", autoDeleteAfter: TimeSpan.FromSeconds(30));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -96,8 +95,7 @@ public class SlotsCommand : ICommand
         if (gambler.Balance < wager * spins)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: TimeSpan.FromSeconds(30));
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -133,13 +131,13 @@ public class SlotsCommand : ICommand
                     throw new InvalidOperationException("board.ExportAndCleanup returned null");
                 }
                 var imageUrl = await Zipline.Upload(finalImageStream, new MediaTypeHeaderValue("image/webp"), "1h", ctx);
-                await botInstance.SendChatMessageAsync($"[spoiler=\"Slots game for {user.FormatUsername().Replace("\"", string.Empty)}\"][img]{imageUrl}[/img][/spoiler]", true,
+                await botInstance.SendChatMessageAsync($"[spoiler=\"Slots game for {user.FormatUsername(useBbCode: false).Replace("\"", string.Empty)}\"][img]{imageUrl}[/img][/spoiler]",
                     autoDeleteAfter: TimeSpan.FromSeconds(60)); // delay till slots graphic deletion.
             }
 
             winnings = (decimal)board.RunningTotalDisplay;
             // We skip index 0 if it's the blank placeholder frame
-            for (int i = 1; i < board.AnimatedImage.Frames.Count; i++)
+            for (var i = 1; i < board.AnimatedImage.Frames.Count; i++)
             {
                 delayHSec += board.AnimatedImage.Frames[i].Metadata.GetWebpMetadata().FrameDelay;
             }
@@ -158,8 +156,7 @@ public class SlotsCommand : ICommand
             var totalWager = wager * spins;
             await Task.Delay(TimeSpan.FromSeconds(spins), ctx);
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()} you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost[/color] {await totalWager.FormatKasinoCurrencyAsync()} with {spins} spins. Current balance: {await newBalance.FormatKasinoCurrencyAsync()}",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                $"{user.FormatUsername()} you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost[/color] {await totalWager.FormatKasinoCurrencyAsync()} with {spins} spins. Current balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(30));
             //Kasino Shop stuff----------------------------------------------------------------------
             if (botInstance.BotServices.KasinoShop != null)
             {
@@ -186,7 +183,7 @@ public class SlotsCommand : ICommand
         //---------------------------------------------------------------------------------------
         await Task.Delay(TimeSpan.FromSeconds(spins * 2), ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]won[/color] {await rawWinnings.FormatKasinoCurrencyAsync()} from {spins} spins worth {await wager.FormatKasinoCurrencyAsync()}! Net: {winstr}{await winnings.FormatKasinoCurrencyAsync()} Current balance: {await newBalance.FormatKasinoCurrencyAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+            $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]won[/color] {await rawWinnings.FormatKasinoCurrencyAsync()} from {spins} spins worth {await wager.FormatKasinoCurrencyAsync()}! Net: {winstr}{await winnings.FormatKasinoCurrencyAsync()} Current balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(30));
     }
     public class WinDetail
     {

@@ -46,7 +46,7 @@ public class Owncast(ChatBot kfChatBot) : IDisposable
             await SettingsProvider.SetValueAsBooleanAsync(BuiltIn.Keys.OwncastPersistedCurrentlyLive,
                 status.Online);
             if (!status.Online) continue;
-            await kfChatBot.SendChatMessageAsync("https://bossmanjack.tv restream is live!", true);
+            await kfChatBot.SendChatMessageAsync("https://bossmanjack.tv restream is live!");
             if (!(await SettingsProvider.GetValueAsync(BuiltIn.Keys.CaptureEnabled)).ToBoolean()) continue;
             _ = new StreamCapture("https://bossmanjack.tv/hls/stream.m3u8", StreamCaptureMethods.Streamlink, new CaptureOverridesModel
             {

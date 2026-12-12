@@ -14,6 +14,11 @@ public partial class ChatPrincipalModel
     public required string DisplayName { get; set; }
     public Uri? AvatarUrl { get; set; }
     public List<string> Badges { get; set; } = [];
+    /// <summary>
+    /// Whether they've got the room's featured stream open. Only ever true on principals out of a presence list
+    /// (OnPresence, GetPresence), it's not something the host says about people anywhere else
+    /// </summary>
+    public bool Watching { get; set; }
 
     /// <summary>
     /// XenForo avatars live at /data/avatars/{size}/{id / 1000}/{id}.ext so the forum user ID can be fished out of the

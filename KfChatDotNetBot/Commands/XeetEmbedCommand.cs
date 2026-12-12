@@ -38,7 +38,6 @@ public class XeetEmbedCommand : ICommand
         // Really don't want to get rate-limited by FxTwitter hence global rate-limits
         Flags = RateLimitFlags.Global
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -51,7 +50,7 @@ public class XeetEmbedCommand : ICommand
         var xeetEnabled = await SettingsProvider.GetValueAsync(BuiltIn.Keys.XeetEnabled);
         if (!xeetEnabled.ToBoolean()) return;
 
-        var loadingMessage = await botInstance.SendChatMessageAsync($"{LoadingGif} Fetching tweet...", true);
+        var loadingMessage = await botInstance.SendChatMessageAsync($"{LoadingGif} Fetching tweet...");
 
         var success = await botInstance.WaitForChatMessageAsync(loadingMessage, TimeSpan.FromSeconds(10), ctx);
         if (!success) throw new InvalidOperationException();
@@ -78,7 +77,7 @@ public class XeetEmbedCommand : ICommand
 
             if (loadingMessage.ChatMessageUuid != null)
             {
-                await botInstance.KfClient.DeleteMessageAsync(loadingMessage.ChatMessageUuid);
+                await botInstance.KfClient.DeleteMessageAsync(loadingMessage.ChatMessageUuid, ct: ctx);
             }
 
             if (messages.Count == 0)
@@ -95,19 +94,19 @@ public class XeetEmbedCommand : ICommand
 
             foreach (var msg in messages)
             {
-                await botInstance.SendChatMessageAsync(msg, true);
+                await botInstance.SendChatMessageAsync(msg);
             }
             // send archive link message
             var url = $"https://nitter.net/{tweet.Author.ScreenName}/status/{xeetId}";
             await botInstance.SendChatMessageAsync(
-                $"[url=https://archive.is/submit/?url={url}]Archive Xeet on archive.is[/url]", true);
+                $"[url=https://archive.is/submit/?url={url}]Archive Xeet on archive.is[/url]");
         }
         catch
         {
             // Delete loading message on error
             if (loadingMessage.ChatMessageUuid != null)
             {
-                await botInstance.KfClient.DeleteMessageAsync(loadingMessage.ChatMessageUuid);
+                await botInstance.KfClient.DeleteMessageAsync(loadingMessage.ChatMessageUuid, ct: ctx);
             }
             throw;
         }

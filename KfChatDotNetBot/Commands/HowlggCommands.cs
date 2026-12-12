@@ -16,7 +16,6 @@ public class HowlggStatsCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var window = Convert.ToInt32(arguments["window"].Value);
@@ -27,12 +26,12 @@ public class HowlggStatsCommand : ICommand
         var bets = (await db.HowlggBets.ToListAsync(ctx)).Where(b => b.Date.UtcDateTime > start).ToList();
         if (bets.Count == 0)
         {
-            await botInstance.SendChatMessageAsync("No bets captured during this window", true);
+            await botInstance.SendChatMessageAsync("No bets captured during this window");
             return;
         }
         var output = $"Howl.gg stats for the last {window} hours:[br]" +
                      $"Bets: {bets.Count:N0}; Profit: {bets.Sum(b => b.Profit) / division:C}; Wagered: {bets.Sum(b => b.Bet) / division:C}";
-        await botInstance.SendChatMessageAsync(output, true);
+        await botInstance.SendChatMessageAsync(output);
     }
 }
 
@@ -45,7 +44,6 @@ public class HowlggRecentBetCommand : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var settings = await SettingsProvider.GetMultipleValuesAsync([
@@ -62,6 +60,6 @@ public class HowlggRecentBetCommand : ICommand
             if (bet.Profit < 0) color = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
             output += $"[br]Bet: {bet.Bet / division:C}; Profit: [color={color}]{bet.Profit / division:C}[/color]; Game: {bet.Game.Humanize()}; {(DateTimeOffset.UtcNow - bet.Date).Humanize(precision: 1)} ago";
         }
-        await botInstance.SendChatMessageAsync(output, true);
+        await botInstance.SendChatMessageAsync(output);
     }
 }

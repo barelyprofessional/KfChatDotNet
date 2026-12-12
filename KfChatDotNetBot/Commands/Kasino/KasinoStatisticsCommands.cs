@@ -4,7 +4,6 @@ using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Services;
-using KfChatDotNetBot.Settings;
 using Microsoft.EntityFrameworkCore;
 
 namespace KfChatDotNetBot.Commands.Kasino;
@@ -19,7 +18,6 @@ public class GetBiggestWins : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -54,6 +52,6 @@ public class GetBiggestWins : ICommand
             $"[spoiler=\"Big Wins\"]{bigWinsMsg}[/spoiler]"
         };
         
-        await botInstance.SendChatMessagesAsync(msgs, true, autoDeleteAfter: TimeSpan.FromSeconds(60));
+        await botInstance.SendChatMessagesAsync(msgs, autoDeleteAfter: TimeSpan.FromSeconds(60));
     }
 }

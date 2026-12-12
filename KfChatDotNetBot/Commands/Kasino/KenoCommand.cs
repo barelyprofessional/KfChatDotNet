@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
@@ -27,7 +28,6 @@ public class KenoCommand : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(10)
     };
-    public bool WhisperCanInvoke => false;
 
     private List<int> _playerNumbers = [];
     private List<int> _casinoNumbers = [];
@@ -48,9 +48,9 @@ public class KenoCommand : ICommand
             BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay, BuiltIn.Keys.KasinoKenoCleanupDelay,
             BuiltIn.Keys.KasinoKenoFrameDelay, BuiltIn.Keys.KasinoKenoEnabled
         ]);
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
         // Check if keno is enabled
         var kenoEnabled = (settings[BuiltIn.Keys.KasinoKenoEnabled]).ToBoolean();
@@ -59,8 +59,7 @@ public class KenoCommand : ICommand
             var gameDisabledCleanupDelay =
                 TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, keno is currently disabled.",
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, keno is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
 
@@ -69,8 +68,7 @@ public class KenoCommand : ICommand
         if (!arguments.TryGetValue("amount", out var amount)) //if user just enters !keno
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough arguments. !keno <wager> <number between 1 and 10>, or !keno <wager> and 10 will be selected automatically",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough arguments. !keno <wager> <number between 1 and 10>, or !keno <wager> and 10 will be selected automatically", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -84,7 +82,7 @@ public class KenoCommand : ICommand
         {
             difficultyString = difficultyArg.Value;
         }
-        var wager = Convert.ToDecimal(amount.Value);
+        var wager = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
         var numbers = !arguments.TryGetValue("numbers", out var userNumbers)
             ? 10
             : Convert.ToInt32(userNumbers.Value); //if user just enters !keno <wager>
@@ -94,8 +92,7 @@ public class KenoCommand : ICommand
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -103,7 +100,7 @@ public class KenoCommand : ICommand
         if (wager == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}", true,
+                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
                 autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
@@ -111,8 +108,7 @@ public class KenoCommand : ICommand
 
         if (numbers is < 1 or > 10) //if user picks invalid numbers
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can only pick numbers from 1 - 10",
-                true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can only pick numbers from 1 - 10", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -201,8 +197,7 @@ public class KenoCommand : ICommand
         {
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, -wager, WagerGame.Keno, ct: ctx);
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost {await wager.FormatKasinoCurrencyAsync()}[/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost {await wager.FormatKasinoCurrencyAsync()}[/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
             botInstance.ScheduleMessageAutoDelete(_kenoTable ?? throw new Exception("Cannot clean up _kenoTable as it's null"), cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
             if (botInstance.BotServices.KasinoShop != null)
@@ -219,8 +214,7 @@ public class KenoCommand : ICommand
         // Required to avoid compiler errors when trying to format it in the win message
         newBalance = await Money.NewWagerAsync(gambler.Id, wager, win, WagerGame.Keno, ct: ctx);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]won {await win.FormatKasinoCurrencyAsync()} with a {payoutMulti}x multi![/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.",
-            true, autoDeleteAfter: cleanupDelay);
+            $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]won {await win.FormatKasinoCurrencyAsync()} with a {payoutMulti}x multi![/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
         botInstance.ScheduleMessageAutoDelete(_kenoTable ?? throw new Exception("Cannot clean up _kenotable as it's null"), cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
         if (botInstance.BotServices.KasinoShop != null)
@@ -251,7 +245,7 @@ public class KenoCommand : ICommand
         }
 
         var size = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoKenoSize)).ToType<int>();
-        _kenoTable = await botInstance.SendChatMessageAsync($"[size={size}]" + displayMessage.GridToTable(), true);
+        _kenoTable = await botInstance.SendChatMessageAsync($"[size={size}]" + displayMessage.GridToTable());
         var sent = await botInstance.WaitForChatMessageAsync(_kenoTable, patience: TimeSpan.FromSeconds(30), ct: _ct);
         
         if (!sent || _kenoTable.ChatMessageUuid == null)
@@ -288,14 +282,14 @@ public class KenoCommand : ICommand
                 }
                 displayMessage += "[br]";
             }
-            await botInstance.KfClient.EditMessageAsync(_kenoTable.ChatMessageUuid, $"[size={size}]" + displayMessage.GridToTable());
+            await botInstance.KfClient.EditMessageAsync(_kenoTable.ChatMessageUuid, $"[size={size}]" + displayMessage.GridToTable(), ct: _ct);
             await Task.Delay(frameDelay, _ct);
             if (displayMessage.Length <= 79 && displayMessage.Contains(BlankSpaceDisplay) &&
                 (displayMessage.Contains(CasinoNumberDisplay) || displayMessage.Contains(MatchRevealDisplay) ||
                  frame == 9)) continue; //every board should have blank spaces and casino numbers or matches. player numbers might be hidden by matches
             logger.Error($"Casino numbers: {string.Join(",", casinoNumbers)} | Player Numbers: {string.Join(",", playerNumbers)} | Matches: {string.Join(",", matches)} | Frame: {frame - 1} | Display Board:");
             logger.Error(displayMessage);
-            await botInstance.SendChatMessageAsync($"Keno is bugged dewd, died on frame {frame} :bossman:", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"Keno is bugged dewd, died on frame {frame} :bossman:", autoDeleteAfter: cleanupDelay);
         }
     }
 

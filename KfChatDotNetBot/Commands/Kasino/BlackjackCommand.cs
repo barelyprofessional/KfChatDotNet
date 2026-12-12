@@ -39,7 +39,6 @@ public class BlackjackCommand : ICommand
         Flags = RateLimitFlags.NoAutoDeleteCooldownResponse
     };
 
-    public bool WhisperCanInvoke => false;
 
     private ApplicationDbContext _dbContext = new();
 
@@ -56,14 +55,13 @@ public class BlackjackCommand : ICommand
         {
             var gameDisabledCleanupDelay = TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, blackjack is currently disabled.",
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, blackjack is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
 
         var cleanupDelay = TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoBlackjackCleanupDelay].ToType<int>());
@@ -76,7 +74,7 @@ public class BlackjackCommand : ICommand
 
         if (arguments.TryGetValue("action", out var actionGroup))
         {
-            await ContinueGame(botInstance, user, actionGroup.Value.ToLower(), cleanupDelay, ctx);
+            await ContinueGame(botInstance, user, actionGroup.Value.ToLowerInvariant(), cleanupDelay, ctx);
             return;
         }
 
@@ -107,8 +105,7 @@ public class BlackjackCommand : ICommand
         if (wager == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -116,8 +113,7 @@ public class BlackjackCommand : ICommand
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -142,8 +138,7 @@ public class BlackjackCommand : ICommand
                 logger.Error($"Caught error when deserializing meta for wager ID {existingGame.Id}");
                 logger.Error(e);
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, somehow your previous blackjack game state got messed up. Please try again",
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, somehow your previous blackjack game state got messed up. Please try again", autoDeleteAfter: cleanupDelay);
                 existingGame.IsComplete = true;
                 await _dbContext.SaveChangesAsync(ctx);
                 throw;
@@ -157,8 +152,7 @@ public class BlackjackCommand : ICommand
             }
 
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you already have an active blackjack game. Use [ditto]!bj hit[/ditto] or [ditto]!bj stand[/ditto] to continue.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you already have an active blackjack game. Use [ditto]!bj hit[/ditto] or [ditto]!bj stand[/ditto] to continue.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -170,7 +164,7 @@ public class BlackjackCommand : ICommand
 
         var newGameState = new BlackjackGameMetaModel
         {
-            PlayerHands = new List<List<Card>> { playerHand },
+            PlayerHands = [playerHand],
             DealerHand = dealerHand,
             Deck = deck,
             HasDoubledDown = false,
@@ -205,8 +199,7 @@ public class BlackjackCommand : ICommand
         var canSplit = BlackjackHelper.CanSplit(playerHand);
 
         await botInstance.SendChatMessageAsync(
-            await BlackjackDisplay.GameStart(user, wager, playerHand, playerValue, dealerHand, canSplit, colors.Red),
-            true, autoDeleteAfter: cleanupDelay);
+            await BlackjackDisplay.GameStart(user, wager, playerHand, playerValue, dealerHand, canSplit, colors.Red), autoDeleteAfter: cleanupDelay);
     }
 
 
@@ -236,8 +229,7 @@ public class BlackjackCommand : ICommand
         if (activeWager == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you don't have an active blackjack game. Start one with [ditto]!bj <amount>[/ditto]",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you don't have an active blackjack game. Start one with [ditto]!bj <amount>[/ditto]", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -246,8 +238,7 @@ public class BlackjackCommand : ICommand
         if (currentGameState == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your game data is corrupted. Please start a new game.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your game data is corrupted. Please start a new game.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             activeWager.IsComplete = true;
             await _dbContext.SaveChangesAsync(ctx);
@@ -286,8 +277,7 @@ public class BlackjackCommand : ICommand
         if (gameState.Deck.Count == 0)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, game error: no cards left in deck. Game forfeited.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, game error: no cards left in deck. Game forfeited.", autoDeleteAfter: cleanupDelay);
             await ForfeitGame(botInstance, user, gambler, wager, cleanupDelay, ctx);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
@@ -309,8 +299,7 @@ public class BlackjackCommand : ICommand
             wager.GameMeta = JsonSerializer.Serialize(gameState);
             await _dbContext.SaveChangesAsync(ctx);
             await botInstance.SendChatMessageAsync(
-                BlackjackDisplay.HitInProgress(user, card, currentHand, playerValue, gameState.DealerHand, handLabel, colors.Red),
-                true, autoDeleteAfter: cleanupDelay);
+                BlackjackDisplay.HitInProgress(user, card, currentHand, playerValue, gameState.DealerHand, handLabel, colors.Red), autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -345,24 +334,21 @@ public class BlackjackCommand : ICommand
         if (currentHand.Count != 2)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you can only double down on your first action.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you can only double down on your first action.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
         if (gameState.PlayerHands.Count > 1)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you cannot double down after splitting.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you cannot double down after splitting.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
         if (gambler.Balance < gameState.OriginalWagerAmount)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you don't have enough balance to double down.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you don't have enough balance to double down.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -378,8 +364,7 @@ public class BlackjackCommand : ICommand
         // HasDoubledDown is now true, so HandleHit treats the hand as ended and falls
         // through silently to ResolveGame — just two total messages: this + the result.
         await botInstance.SendChatMessageAsync(
-            await BlackjackDisplay.DoubledDown(user, wager.WagerAmount),
-            true, autoDeleteAfter: cleanupDelay);
+            await BlackjackDisplay.DoubledDown(user, wager.WagerAmount), autoDeleteAfter: cleanupDelay);
 
         await HandleHit(botInstance, user, gambler, wager, gameState, colors, cleanupDelay, ctx);
     }
@@ -394,8 +379,7 @@ public class BlackjackCommand : ICommand
         if (!BlackjackHelper.CanSplit(currentHand))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you can only split with two cards of the same rank.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you can only split with two cards of the same rank.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -403,8 +387,7 @@ public class BlackjackCommand : ICommand
         if (gameState.PlayerHands.Count > 1)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you can only split once per game.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you can only split once per game.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -412,8 +395,7 @@ public class BlackjackCommand : ICommand
         if (gambler.Balance < gameState.OriginalWagerAmount)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you don't have enough balance to split.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you don't have enough balance to split.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -421,8 +403,7 @@ public class BlackjackCommand : ICommand
         if (gameState.Deck.Count < 2)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough cards in deck to split.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough cards in deck to split.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -450,8 +431,7 @@ public class BlackjackCommand : ICommand
         var value2 = BlackjackHelper.CalculateHandValue(hand2);
 
         await botInstance.SendChatMessageAsync(
-            await BlackjackDisplay.SplitDeal(user, wager.WagerAmount, hand1, value1, hand2, value2, colors.Red),
-            true, autoDeleteAfter: cleanupDelay);
+            await BlackjackDisplay.SplitDeal(user, wager.WagerAmount, hand1, value1, hand2, value2, colors.Red), autoDeleteAfter: cleanupDelay);
     }
 
 
@@ -483,8 +463,7 @@ public class BlackjackCommand : ICommand
                 BlackjackDisplay.SplitTransition(
                     finishedIndex, finishedHand, finishedValue, busted,
                     gameState.CurrentHandIndex, nextHand, nextValue,
-                    colors.Red),
-                true, autoDeleteAfter: cleanupDelay);
+                    colors.Red), autoDeleteAfter: cleanupDelay);
         }
         else
         {
@@ -508,8 +487,7 @@ public class BlackjackCommand : ICommand
                 if (gameState.Deck.Count == 0)
                 {
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, game error: dealer ran out of cards. Game forfeited.",
-                        true, autoDeleteAfter: cleanupDelay);
+                        $"{user.FormatUsername()}, game error: dealer ran out of cards. Game forfeited.", autoDeleteAfter: cleanupDelay);
                     await ForfeitGame(botInstance, user, gambler, wager, cleanupDelay, ctx);
                     return;
                 }
@@ -564,8 +542,7 @@ public class BlackjackCommand : ICommand
         await botInstance.SendChatMessageAsync(
             await BlackjackDisplay.FinalResult(
                 user, results, gameState.DealerHand, dealerValue,
-                totalEffect, newBalance, isSplitGame, colors.Green, colors.Red),
-            true, autoDeleteAfter: cleanupDelay);
+                totalEffect, newBalance, isSplitGame, colors.Green, colors.Red), autoDeleteAfter: cleanupDelay);
     }
 
 
@@ -576,8 +553,7 @@ public class BlackjackCommand : ICommand
         await _dbContext.SaveChangesAsync(ctx);
 
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, your blackjack game timed out and you forfeited {await wager.WagerAmount.FormatKasinoCurrencyAsync()}",
-            true, autoDeleteAfter: cleanupDelay);
+            $"{user.FormatUsername()}, your blackjack game timed out and you forfeited {await wager.WagerAmount.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
     }
 }
 

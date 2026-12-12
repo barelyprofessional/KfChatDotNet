@@ -52,7 +52,6 @@ public class NoraCommand : ICommand
         MaxInvocations = 3,
         Flags = RateLimitFlags.None
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
@@ -70,7 +69,6 @@ public class NoraCommand : ICommand
             {
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, conversation context is disabled.",
-                    true,
                     autoDeleteAfter: TimeSpan.FromSeconds(15));
                 return;
             }
@@ -81,7 +79,6 @@ public class NoraCommand : ICommand
                 cleared
                     ? $"{user.FormatUsername()}, your conversation context has been cleared."
                     : $"{user.FormatUsername()}, you don't have an active conversation context.",
-                true,
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -94,7 +91,6 @@ public class NoraCommand : ICommand
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, your message has {wordCount} words. Maximum is {maxWords} words.",
-                true,
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -104,7 +100,6 @@ public class NoraCommand : ICommand
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, your message has {userMessage.Length} characters. Maximum is {maxCharacters} characters.",
-                true,
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -121,7 +116,6 @@ public class NoraCommand : ICommand
                 Logger.Warn($"Moderation API failed for user {user.KfUsername}, blocking message as safety precaution");
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, moderation service is currently unavailable. Please try again later.",
-                    true,
                     autoDeleteAfter: TimeSpan.FromSeconds(15));
                 return;
             }
@@ -131,7 +125,6 @@ public class NoraCommand : ICommand
                 Logger.Warn($"User {user.KfUsername} attempted to send illegal content via Nora command: {userMessage}");
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, your message was blocked for containing illegal content.",
-                    true,
                     autoDeleteAfter: TimeSpan.FromSeconds(15));
                 return;
             }
@@ -149,7 +142,6 @@ public class NoraCommand : ICommand
             Logger.Error("Nora prompt file is missing or unreadable");
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, Nora's prompt file is missing. Please check the server configuration.",
-                true,
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -245,7 +237,6 @@ public class NoraCommand : ICommand
             Logger.Error($"Grok API failed for user {user.KfUsername}");
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, Nora is currently unavailable. Please try again later.",
-                true,
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
@@ -267,7 +258,6 @@ public class NoraCommand : ICommand
             TimeSpan.FromMilliseconds((await SettingsProvider.GetValueAsync(BuiltIn.Keys.GrokNoraAutoDeleteDelay))
                 .ToType<int>());
         await botInstance.SendChatMessageAsync(
-            formattedResponse,
-            true, autoDeleteAfter: autoDeleteAfter);
+            formattedResponse, autoDeleteAfter: autoDeleteAfter);
     }
 }

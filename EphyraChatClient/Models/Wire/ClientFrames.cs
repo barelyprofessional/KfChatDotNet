@@ -115,3 +115,113 @@ internal class QueryOperationFrame
     [JsonPropertyName("chat_operation_uuid")]
     public required string ChatOperationUuid { get; set; }
 }
+
+// {"t":"unsubscribe","chat_room_uuid":"..."}
+// Stop receiving a room on this connection. For a side room this is the one to use: "leave" ends the membership
+internal class UnsubscribeFrame
+{
+    [JsonPropertyName("t")] public string T => "unsubscribe";
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+}
+
+// {"t":"open_side_room","principal_uuids":["019e618a-..."],"title":"only with more than one principal"}
+// One principal opens (or reuses) the direct chat with them, several make a group. Never includes ourselves.
+// The answer is a "joined" nobody asked for, or an "error" without a ref
+internal class OpenSideRoomFrame
+{
+    [JsonPropertyName("t")] public string T => "open_side_room";
+    [JsonPropertyName("principal_uuids")]
+    public required List<string> PrincipalUuids { get; set; }
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Title { get; set; }
+}
+
+// {"t":"invite","chat_room_uuid":"...","principal_uuid":"..."}
+// Also used for "remove_member" which is the exact same shape
+internal class SideRoomMemberFrame
+{
+    [JsonPropertyName("t")]
+    public required string T { get; set; }
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+    [JsonPropertyName("principal_uuid")]
+    public required string PrincipalUuid { get; set; }
+}
+
+// {"t":"side_room_title","chat_room_uuid":"...","title":"..."}
+// A null title is sent on purpose, it takes the name off again
+internal class SideRoomTitleFrame
+{
+    [JsonPropertyName("t")] public string T => "side_room_title";
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+    [JsonPropertyName("title")]
+    public string? Title { get; set; }
+}
+
+// {"t":"read","chat_room_uuid":"...","room_seq":1594}
+// How far we've read a side room. The host keeps it per principal and room
+internal class ReadFrame
+{
+    [JsonPropertyName("t")] public string T => "read";
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+    [JsonPropertyName("room_seq")]
+    public required long RoomSeq { get; set; }
+}
+
+// {"t":"stream","chat_room_uuid":"...","stream_url":"https://kick.com/...","chat_operation_uuid":"..."}
+// Features a stream at the top of the room. A null stream_url takes it down
+internal class SetStreamFrame : IOperationFrame
+{
+    [JsonPropertyName("t")] public string T => "stream";
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+    [JsonPropertyName("stream_url")]
+    public string? StreamUrl { get; set; }
+    [JsonPropertyName("chat_operation_uuid")]
+    public required string ChatOperationUuid { get; set; }
+}
+
+// {"t":"stream_watch","chat_room_uuid":"...","watching":true}
+internal class StreamWatchFrame
+{
+    [JsonPropertyName("t")] public string T => "stream_watch";
+    [JsonPropertyName("chat_room_uuid")]
+    public required string ChatRoomUuid { get; set; }
+    [JsonPropertyName("watching")]
+    public bool Watching { get; set; }
+}
+
+// {"t":"sanction","principal_uuid":"...","chat_room_uuid":"...","sanction_kind":"mute","expires_at":1793536131,
+//  "reason":null,"chat_operation_uuid":"..."}
+// A null chat_room_uuid makes it apply everywhere, a null expires_at makes it permanent. Both are sent on purpose.
+// The operation UUID becomes the sanction's own UUID, which is what lifting it takes
+internal class SanctionFrame : IOperationFrame
+{
+    [JsonPropertyName("t")] public string T => "sanction";
+    [JsonPropertyName("principal_uuid")]
+    public required string PrincipalUuid { get; set; }
+    [JsonPropertyName("chat_room_uuid")]
+    public string? ChatRoomUuid { get; set; }
+    [JsonPropertyName("sanction_kind")]
+    public required string SanctionKind { get; set; }
+    [JsonPropertyName("expires_at")]
+    public long? ExpiresAt { get; set; }
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+    [JsonPropertyName("chat_operation_uuid")]
+    public required string ChatOperationUuid { get; set; }
+}
+
+// {"t":"lift_sanction","chat_sanction_uuid":"...","chat_operation_uuid":"..."}
+internal class LiftSanctionFrame : IOperationFrame
+{
+    [JsonPropertyName("t")] public string T => "lift_sanction";
+    [JsonPropertyName("chat_sanction_uuid")]
+    public required string ChatSanctionUuid { get; set; }
+    [JsonPropertyName("chat_operation_uuid")]
+    public required string ChatOperationUuid { get; set; }
+}

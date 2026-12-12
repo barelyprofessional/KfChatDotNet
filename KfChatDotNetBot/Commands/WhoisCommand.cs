@@ -17,7 +17,6 @@ public class WhoisCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         await using var db = new ApplicationDbContext();
@@ -25,14 +24,14 @@ public class WhoisCommand : ICommand
         var queryUser = await db.Users.FirstOrDefaultAsync(u => u.KfUsername == query, cancellationToken: ctx);
         if (queryUser != null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {queryUser.KfUsername}'s forum ID is {queryUser.KfId} and their chat UUID is {queryUser.PrincipalUuid ?? "Unknown"}", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {queryUser.KfUsername}'s forum ID is {queryUser.KfId} and their chat UUID is {queryUser.PrincipalUuid ?? "Unknown"}");
             return;
         }
 
         var users = await db.Users.Select(u => u.KfUsername).Distinct().ToListAsync(ctx);
         var result = Process.ExtractOne(query, users);
         queryUser = await db.Users.FirstOrDefaultAsync(u => u.KfUsername == result.Value, cancellationToken: ctx);
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, my guess is you're looking for {queryUser!.KfUsername} whose ID is {queryUser.KfId} and their chat UUID is {queryUser.PrincipalUuid ?? "Unknown"}", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, my guess is you're looking for {queryUser!.KfUsername} whose ID is {queryUser.KfId} and their chat UUID is {queryUser.PrincipalUuid ?? "Unknown"}");
     }
 }
 
@@ -47,9 +46,8 @@ public class WhoamiCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
-        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your addy is {user.KfId}", true);
+        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your addy is {user.KfId}");
     }
 }

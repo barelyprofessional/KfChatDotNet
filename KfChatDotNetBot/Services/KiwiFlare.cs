@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EphyraChatClient;
 using HtmlAgilityPack;
 using NLog;
 
@@ -14,8 +15,10 @@ namespace KfChatDotNetBot.Services;
 // Shoutout y a t s for making the original Go implementation I adapted for this
 // https://github.com/y-a-t-s/firebird
 /// <summary>
-/// Solver for Tartarus (ttrs), the "Checking your browser" page the forum answers with (as a 203) until you have a
-/// ttrs_clearance cookie. It's a proof of work, which these days is followed by a bandwidth challenge
+/// Solver for Tartarus (ttrs), the "Checking your browser" page the forum answers with (as a 203, or a 401 saying
+/// challenge_required if what was sent had a body) until you have a ttrs_clearance cookie. It's a proof of work,
+/// done with either SHA-256 or Argon2id depending on what the page asks for, which these days is followed by a
+/// bandwidth challenge
 /// </summary>
 public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken? cancellationToken = null)
 {
@@ -27,6 +30,16 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
     private static readonly TimeSpan DefaultBandwidthTimeout = TimeSpan.FromMinutes(2);
     // Number.MAX_SAFE_INTEGER, the browser picks its first nonce from below this
     private const long MaxSafeInteger = 9007199254740991;
+    // What the page's worker salts every Argon2id hash with. The challenge's own salt goes in the password
+    private static readonly byte[] Argon2Salt = "tartarus-pow-v1!"u8.ToArray();
+    // What the worker assumes when the page asks for Argon2id without saying how expensive
+    private const int DefaultArgon2MemoryCost = 256;
+    private const int DefaultArgon2TimeCost = 1;
+    private const int DefaultArgon2Parallelism = 1;
+    // Every worker thread needs the Argon2 memory cost to itself. This is the most they get between them, fewer
+    // threads are used if that's what it takes
+    private const long MaxArgon2MemoryKib = 1024 * 1024;
+    private const int MaxDifficulty = 32;
 
     private readonly Logger _logger = LogManager.GetCurrentClassLogger();
     private readonly CancellationToken _ctx = cancellationToken ?? CancellationToken.None;
@@ -44,43 +57,72 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
     }
 
     /// <summary>
-    /// Load the front page without any cookies and read the challenge off it
+    /// Ask ttrs for a challenge. It hands a fresh one to anybody who asks at /.ttrs/challenge, cleared or not. Should
+    /// that not produce one, the front page is loaded without any cookies instead, which is where they used to come from
     /// </summary>
-    /// <returns>Null if what came back isn't a challenge page</returns>
+    /// <returns>Null if neither came back as a challenge page</returns>
     public async Task<KiwiFlareChallengeModel?> GetChallenge()
     {
         using var client = new HttpClient(GetHttpClientHandler());
         client.Timeout = TimeSpan.FromSeconds(10);
-        using var response = await client.GetAsync($"https://{kfDomain}/", _ctx);
+        var challenge = await ReadChallenge(client, $"https://{kfDomain}{EphyraChallenge.ChallengePath}");
+        if (challenge != null) return challenge;
+        _logger.Info($"{EphyraChallenge.ChallengePath} didn't return a challenge page, trying the front page instead");
+        return await ReadChallenge(client, $"https://{kfDomain}/");
+    }
+
+    private async Task<KiwiFlareChallengeModel?> ReadChallenge(HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(url, _ctx);
         var document = new HtmlDocument();
-        document.Load(await response.Content.ReadAsStreamAsync(_ctx));
-        var challengeData = document.DocumentNode.SelectSingleNode("//html[@id=\"ttrs\"]");
+        document.LoadHtml(await response.Content.ReadAsStringAsync(_ctx));
+        // The challenge's parameters are attributes of the html element. What marks the page as a challenge is that
+        // they're there, its id (ttrs) is only for the stylesheet
+        var challengeData = document.DocumentNode.SelectSingleNode("//html[@data-ttrs-challenge]");
         if (challengeData == null)
         {
-            _logger.Info("challengeData was null. Couldn't find html element with id = ttrs");
+            _logger.Info($"{url} returned {(int)response.StatusCode} and it isn't a challenge page, there's no html element with data-ttrs-challenge");
             return null;
         }
 
-        var salt = challengeData.Attributes["data-ttrs-challenge"]?.Value ??
-                   throw new Exception("data-ttrs-challenge attribute missing");
-        var difficulty = Convert.ToInt32(challengeData.Attributes["data-ttrs-difficulty"]?.Value ??
-                                         throw new Exception("data-ttrs-difficulty attribute missing"));
-        // The browser takes it to be sha256 if the page doesn't say
-        var algorithm = challengeData.Attributes["data-ttrs-algorithm"]?.Value ?? "sha256";
-        _logger.Info($"Got ttrs challenge parameters. Salt = {salt}, Difficulty = {difficulty}, Algorithm = {algorithm}");
-        if (challengeData.Attributes.Contains("data-ttrs-monocle-key"))
+        string? Attribute(string name)
+        {
+            var value = challengeData.GetAttributeValue(name, null)?.Trim();
+            return string.IsNullOrEmpty(value) ? null : WebUtility.HtmlDecode(value);
+        }
+
+        // Same as the worker: anything that isn't a positive number is taken to be the default
+        int Cost(string name, int fallback) => int.TryParse(Attribute(name), out var cost) && cost > 0 ? cost : fallback;
+
+        var salt = Attribute("data-ttrs-challenge") ?? throw new Exception("data-ttrs-challenge attribute is empty");
+        if (!int.TryParse(Attribute("data-ttrs-difficulty"), out var difficulty) || difficulty is < 0 or > MaxDifficulty)
+        {
+            throw new Exception($"data-ttrs-difficulty attribute is missing or makes no sense: {Attribute("data-ttrs-difficulty")}");
+        }
+
+        var challenge = new KiwiFlareChallengeModel
+        {
+            Salt = salt,
+            Difficulty = difficulty,
+            // The browser takes it to be sha256 if the page doesn't say, which is how pages from before argon2id look
+            Algorithm = Attribute("data-ttrs-algorithm")?.ToLowerInvariant() ?? KiwiFlareChallengeModel.Sha256,
+            Argon2MemoryCost = Cost("data-ttrs-argon2-m-cost", DefaultArgon2MemoryCost),
+            Argon2TimeCost = Cost("data-ttrs-argon2-t-cost", DefaultArgon2TimeCost),
+            Argon2Parallelism = Cost("data-ttrs-argon2-p-cost", DefaultArgon2Parallelism),
+            WantsMonocle = Attribute("data-ttrs-monocle-key") != null
+        };
+        _logger.Info($"Got ttrs challenge parameters. Salt = {salt}, Difficulty = {difficulty}, Algorithm = {challenge.Algorithm}" +
+                     (challenge.Algorithm == KiwiFlareChallengeModel.Argon2Id
+                         ? $", Argon2 m = {challenge.Argon2MemoryCost} KiB, t = {challenge.Argon2TimeCost}, p = {challenge.Argon2Parallelism}"
+                         : string.Empty));
+        if (challenge.WantsMonocle)
         {
             // A browser would run Spur's Monocle and send its assessment along with the answer. It also carries on
             // without one if Monocle doesn't load, which is the only option we've got
             _logger.Warn("Challenge page wants a Monocle assessment. Can't produce one, so the answer will go in without it and may get refused");
         }
 
-        return new KiwiFlareChallengeModel
-        {
-            Salt = salt,
-            Difficulty = difficulty,
-            Algorithm = algorithm
-        };
+        return challenge;
     }
 
     // Same test as the page's worker: the first 32 bits of the hash have to start with at least this many zero bits
@@ -89,23 +131,37 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
         return BitOperations.LeadingZeroCount(BinaryPrimitives.ReadUInt32BigEndian(hash)) >= difficulty;
     }
 
-    private KiwiFlareChallengeSolutionModel ChallengeWorker(KiwiFlareChallengeModel challenge, CancellationToken ct)
+    // One of these runs on every thread taking part. They share a counter, so between them every nonce from the
+    // starting point up gets tried exactly once
+    private static long? ChallengeWorker(KiwiFlareChallengeModel challenge, NonceCounter counter, CancellationToken ct)
     {
-        // Like the browser, start somewhere random and count up from there
-        var nonce = Random.Shared.NextInt64(MaxSafeInteger);
-        while (true)
+        // What gets hashed is the salt with the nonce written out in decimal straight after it
+        var salt = Encoding.UTF8.GetBytes(challenge.Salt);
+        var input = new byte[salt.Length + 20];
+        salt.CopyTo(input, 0);
+        Span<byte> hash = stackalloc byte[32];
+        var argon2 = challenge.Algorithm == KiwiFlareChallengeModel.Argon2Id
+            ? new Argon2id(challenge.Argon2MemoryCost, challenge.Argon2TimeCost, challenge.Argon2Parallelism)
+            : null;
+        while (!ct.IsCancellationRequested && !counter.Solved)
         {
-            ct.ThrowIfCancellationRequested();
-            nonce++;
-            var input = Encoding.UTF8.GetBytes($"{challenge.Salt}{nonce}");
-            if (!TestHash(SHA256.HashData(input), challenge.Difficulty)) continue;
-            _logger.Info($"Hash passed the test, nonce: {nonce}");
-            return new KiwiFlareChallengeSolutionModel
-            {
-                Nonce = nonce,
-                Salt = challenge.Salt
-            };
+            var nonce = Interlocked.Increment(ref counter.Next);
+            if (!nonce.TryFormat(input.AsSpan(salt.Length), out var digits)) continue;
+            var message = input.AsSpan(0, salt.Length + digits);
+            if (argon2 != null) argon2.Hash(message, Argon2Salt, hash);
+            else SHA256.HashData(message, hash);
+            if (!TestHash(hash, challenge.Difficulty)) continue;
+            counter.Solved = true;
+            return nonce;
         }
+
+        return null;
+    }
+
+    private class NonceCounter
+    {
+        public long Next;
+        public volatile bool Solved;
     }
 
     /// <summary>
@@ -113,26 +169,64 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
     /// </summary>
     public async Task<KiwiFlareChallengeSolutionModel> SolveChallenge(KiwiFlareChallengeModel challenge)
     {
-        if (challenge.Algorithm != "sha256")
+        // Leave a core for the rest of the bot, it's got a chat to keep up with while this is going on
+        var threads = Math.Clamp(Environment.ProcessorCount - 1, 1, 16);
+        switch (challenge.Algorithm)
         {
-            // The page can also ask for argon2id (data-ttrs-argon2-m-cost / t-cost / p-cost). Never seen it switched on
-            throw new NotSupportedException($"ttrs wants the proof of work done with {challenge.Algorithm}, only sha256 is implemented");
+            case KiwiFlareChallengeModel.Sha256:
+                break;
+            case KiwiFlareChallengeModel.Argon2Id:
+                if (challenge.Argon2MemoryCost > MaxArgon2MemoryKib || challenge.Argon2MemoryCost < 8L * challenge.Argon2Parallelism)
+                {
+                    throw new NotSupportedException(
+                        $"ttrs wants argon2id with a memory cost of {challenge.Argon2MemoryCost:N0} KiB and {challenge.Argon2Parallelism} lane(s), not doing that");
+                }
+
+                threads = (int)Math.Clamp(MaxArgon2MemoryKib / challenge.Argon2MemoryCost, 1, threads);
+                break;
+            default:
+                throw new NotSupportedException($"ttrs wants the proof of work done with {challenge.Algorithm}, only sha256 and argon2id are implemented");
         }
 
         var start = DateTime.UtcNow;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_ctx);
         cts.CancelAfter(SolveTimeout);
+        // Like the browser, start somewhere random and count up from there. Well short of the top so that counting up
+        // never leaves the range a browser could have come up with
+        var counter = new NonceCounter { Next = Random.Shared.NextInt64(MaxSafeInteger / 2) };
+        _logger.Debug($"Looking for a nonce on {threads} thread(s), starting from {counter.Next}");
+        var workers = Enumerable.Range(0, threads).Select(_ => Task.Factory.StartNew(
+            () => ChallengeWorker(challenge, counter, cts.Token), CancellationToken.None, TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)).ToList();
         try
         {
-            var solution = await Task.Run(() => ChallengeWorker(challenge, cts.Token), cts.Token);
-            _logger.Debug($"Worker solved the challenge after {(DateTime.UtcNow - start).TotalMilliseconds} ms");
-            return solution;
+            await Task.WhenAll(workers);
         }
-        catch (OperationCanceledException) when (!_ctx.IsCancellationRequested)
+        catch (Exception e) when (workers.Any(worker => worker is { IsCompletedSuccessfully: true, Result: not null }))
         {
+            // One of them fell over (most likely couldn't get the memory Argon2 wants) but another found the answer,
+            // and one answer is all that's needed
+            _logger.Warn(e, "A proof of work thread died, the challenge got solved without it");
+        }
+        finally
+        {
+            // Whatever happened, don't leave the others grinding away
+            await cts.CancelAsync();
+        }
+
+        var nonce = workers.Where(worker => worker.IsCompletedSuccessfully).Select(worker => worker.Result)
+            .FirstOrDefault(result => result != null);
+
+        if (nonce == null)
+        {
+            _ctx.ThrowIfCancellationRequested();
             _logger.Error($"Gave up on the challenge as it wasn't solved within {SolveTimeout.TotalMinutes} minutes");
             throw new TimeoutException($"Challenge wasn't solved within {SolveTimeout.TotalMinutes} minutes");
         }
+
+        var elapsed = DateTime.UtcNow - start;
+        _logger.Info($"Hash passed the test, nonce: {nonce}. Took {elapsed.TotalMilliseconds:N0} ms on {threads} thread(s)");
+        return new KiwiFlareChallengeSolutionModel { Nonce = nonce.Value, Salt = challenge.Salt };
     }
 
     /// <summary>
@@ -183,7 +277,7 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
         };
         if (bandwidthReceipt != null) formData.Add(new KeyValuePair<string, string>("bandwidth_receipt", bandwidthReceipt));
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{kfDomain}/.ttrs/challenge");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://{kfDomain}{EphyraChallenge.ChallengePath}");
         request.Content = new FormUrlEncodedContent(formData);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.TryAddWithoutValidation("Origin", $"https://{kfDomain}");
@@ -196,9 +290,32 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
             throw new Exception($"ttrs says the challenge has expired or is invalid: {body}");
         }
 
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            // Not a matter of the answer being wrong, it's us it doesn't want. The body's action says why:
+            // monocle_unavailable (it insists on the Monocle assessment we can't give it) or monocle_blocked (it got
+            // one, or went by the address, and didn't like what it saw). Solving another challenge won't change that
+            string? action = null;
+            try
+            {
+                using var refusal = JsonDocument.Parse(body);
+                if (refusal.RootElement.ValueKind == JsonValueKind.Object &&
+                    refusal.RootElement.TryGetProperty("action", out var value) && value.ValueKind == JsonValueKind.String)
+                {
+                    action = value.GetString();
+                }
+            }
+            catch (JsonException)
+            {
+                // No reason given then
+            }
+
+            throw new KiwiFlareRefusedException(action, $"ttrs refused us when submitting the answer ({action ?? "no reason given"}): {body}");
+        }
+
         if (response.StatusCode != HttpStatusCode.OK)
         {
-            // 403 comes with a JSON body whose action says why (monocle_unavailable, monocle_blocked), 413 is too much data
+            // 413 is too much data
             throw new Exception($"ttrs returned {(int)response.StatusCode} when submitting the answer: {body}");
         }
 
@@ -329,10 +446,29 @@ public class KiwiFlare(string kfDomain, string? proxy = null, CancellationToken?
 
 public class KiwiFlareChallengeModel
 {
+    public const string Sha256 = "sha256";
+    public const string Argon2Id = "argon2id";
+
     public required string Salt { get; set; }
+    /// <summary>How many zero bits the hash has to start with, 0 to 32</summary>
     public required int Difficulty { get; set; }
     /// <summary>sha256 or argon2id</summary>
     public required string Algorithm { get; set; }
+    /// <summary>Memory in KiB for every hash. Only matters for argon2id, as do the next two</summary>
+    public int Argon2MemoryCost { get; set; } = 256;
+    public int Argon2TimeCost { get; set; } = 1;
+    public int Argon2Parallelism { get; set; } = 1;
+    /// <summary>The page loads Spur's Monocle and would send its assessment in with the answer</summary>
+    public bool WantsMonocle { get; set; }
+}
+
+/// <summary>
+/// ttrs answered a correct solution with a 403: it's made up its mind about us, and another go won't change it
+/// </summary>
+public class KiwiFlareRefusedException(string? action, string message) : Exception(message)
+{
+    /// <summary>monocle_unavailable or monocle_blocked, null if it didn't say</summary>
+    public string? Action { get; } = action;
 }
 
 public class KiwiFlareChallengeSolutionModel

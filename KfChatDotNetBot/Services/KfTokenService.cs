@@ -16,6 +16,9 @@ public class KfTokenService
     private KiwiFlare _kiwiFlare;
     private readonly string _kfDomain;
     private readonly string? _proxy;
+    // One solve at a time. Several things tend to run into the challenge at the same moment
+    private readonly SemaphoreSlim _clearanceLock = new(1, 1);
+    private long _clearancesObtained;
 
     public KfTokenService(string kfDomain, string? proxy = null, CancellationToken? cancellationToken = null)
     {
@@ -47,39 +50,75 @@ public class KfTokenService
 
     private async Task GetNewClearanceToken()
     {
-        _logger.Debug("Getting a new clearance token");
-        var i = 0;
-        // Shitty retry logic as the forum is still annoyingly unstable
-        while (i < 10)
+        var obtainedBefore = Interlocked.Read(ref _clearancesObtained);
+        await _clearanceLock.WaitAsync(_ctx);
+        try
         {
-            i++;
-            try
+            if (Interlocked.Read(ref _clearancesObtained) != obtainedBefore)
             {
-                var challenge = await _kiwiFlare.GetChallenge();
-                if (challenge == null)
-                {
-                    _logger.Error("Challenge data was null. Might be KiwiFlare is only partially enabled? Not going to do anything.");
-                    return;
-                }
-                var solution = await _kiwiFlare.SolveChallenge(challenge);
-                var token = await _kiwiFlare.SubmitAnswer(solution);
-                _cookies.Add(new Cookie(KiwiFlare.ClearanceCookieName, token, "/", _kfDomain));
-                _logger.Debug("Successfully retrieved a new token and added to the cookie container");
+                _logger.Debug("Somebody else got a clearance token while we were waiting for our turn, using that");
                 return;
             }
-            catch (Exception e)
+
+            _logger.Debug("Getting a new clearance token");
+            var i = 0;
+            // Shitty retry logic as the forum is still annoyingly unstable
+            while (i < 10)
             {
-                _logger.Error($"Failed to solve the KiwiFlare challenge, attempt {i} of 10");
-                _logger.Error(e);
+                i++;
+                try
+                {
+                    var challenge = await _kiwiFlare.GetChallenge();
+                    if (challenge == null)
+                    {
+                        // Whoever sent us here was told there's a challenge to solve, so not finding one is a failure
+                        // like any other. Might be KiwiFlare is having a moment, might be the page changed
+                        throw new Exception("Couldn't get a challenge out of KiwiFlare, nothing it returned was a challenge page");
+                    }
+
+                    var solution = await _kiwiFlare.SolveChallenge(challenge);
+                    var token = await _kiwiFlare.SubmitAnswer(solution);
+                    _cookies.Add(new Cookie(KiwiFlare.ClearanceCookieName, token, "/", _kfDomain));
+                    Interlocked.Increment(ref _clearancesObtained);
+                    _logger.Debug("Successfully retrieved a new token and added to the cookie container");
+                    return;
+                }
+                catch (KiwiFlareRefusedException e)
+                {
+                    // It's not the answer it has a problem with, so more answers aren't going to help
+                    _logger.Error($"KiwiFlare won't have us ({e.Action ?? "no reason given"}), not trying again");
+                    _logger.Error(e);
+                    throw;
+                }
+                catch (NotSupportedException e)
+                {
+                    // It's asking for a proof of work the bot can't do. It'll ask for the same again next time
+                    _logger.Error("KiwiFlare wants something the bot doesn't know how to do, not trying again");
+                    _logger.Error(e);
+                    throw;
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !_ctx.IsCancellationRequested)
+                {
+                    _logger.Error($"Failed to solve the KiwiFlare challenge, attempt {i} of 10");
+                    _logger.Error(e);
+                    // Give it a moment rather than going at it ten times in a row. Not long though: whatever is waiting
+                    // on this may well be holding up everything else the chat has to say
+                    if (i < 10) await Task.Delay(TimeSpan.FromSeconds(Math.Min(5, Math.Pow(2, i - 1))), _ctx);
+                }
             }
+
+            _logger.Error("Ran out of attempts");
+            throw new Exception("Failed to solve the challenge");
         }
-        _logger.Error("Ran out of attempts");
-        throw new Exception("Failed to solve the challenge");
+        finally
+        {
+            _clearanceLock.Release();
+        }
     }
 
     /// <summary>
     /// Solve the KiwiFlare challenge and put the clearance cookie it earns in the jar. For when something outside this
-    /// class got a 203, such as the chat's WebSocket
+    /// class ran into it (a 203, or a 401 saying challenge_required), such as the chat's WebSocket
     /// </summary>
     public async Task SolveChallengeAsync()
     {
@@ -143,6 +182,15 @@ public class KfTokenService
         });
         using var client = new HttpClient(GetHttpClientHandler());
         var postResponse = await client.PostAsync($"https://{_kfDomain}/login/login", formData, _ctx);
+        if (await EphyraChallenge.IsChallengeAsync(postResponse, _ctx))
+        {
+            // Unlike a GET, a POST that runs into KiwiFlare isn't answered with the challenge page but with a 401
+            // saying to go and solve one. The form is still good afterwards, the CSRF token doesn't depend on clearance
+            _logger.Info("KiwiFlare wants a challenge solved before it'll pass the login on");
+            await GetNewClearanceToken();
+            postResponse = await client.PostAsync($"https://{_kfDomain}/login/login", formData, _ctx);
+        }
+
         if (postResponse.StatusCode == HttpStatusCode.SeeOther)
         {
             _logger.Debug("Got HTTP response 303. Success!");
@@ -231,7 +279,18 @@ public class KfTokenService
         var csrf = EphyraForumClient.ExtractCsrfToken(html);
         if (csrf == null) throw new Exception("data-csrf missing from html element");
         using var client = new HttpClient(GetHttpClientHandler());
-        return await GetForumClient(client).RequestTicketAsync(csrf, ct);
+        try
+        {
+            return await GetForumClient(client).RequestTicketAsync(csrf, ct);
+        }
+        catch (EphyraTicketException e) when (e.Failure == ChatAdmissionFailure.ChallengeFailed)
+        {
+            // The clearance ran out between loading the login page and asking for the ticket, or KiwiFlare holds
+            // POSTs to a different standard. Either way: solve it and ask once more
+            _logger.Info($"KiwiFlare wants a challenge solved before it'll pass the ticket request on ({e.StatusCode})");
+            await GetNewClearanceToken();
+            return await GetForumClient(client).RequestTicketAsync(csrf, ct);
+        }
     }
 
     private static bool IsLoggedInHtml(string html)

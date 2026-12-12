@@ -81,7 +81,7 @@ public class DLive(ChatBot kfChatBot) : IDisposable
                     identity = "@" + stream.User.KfUsername;
                 }
 
-                await kfChatBot.SendChatMessageAsync($"{identity} is live! {status.Title} {stream.StreamUrl}", true);
+                await kfChatBot.SendChatMessageAsync($"{identity} is live! {status.Title} {stream.StreamUrl}");
 
                 BaseMetaModel? meta = null;
                 if (stream.Metadata != null)

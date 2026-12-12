@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
@@ -17,11 +18,11 @@ public class KrashBetCommand : ICommand
         new Regex(@"^krash", RegexOptions.IgnoreCase)
     ];
     
-    public string? HelpText => "!rain <amount> to start a rain, !rain to join all active rains";
+    public string? HelpText => "!krash <amount> [multi] to start or join a krash, optionally cashing out by itself at that multi. !krash to cash out";
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(90);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
     
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments,
@@ -40,14 +41,13 @@ public class KrashBetCommand : ICommand
             var gameDisabledCleanupDelay =
                 TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, krash is currently disabled.",
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, krash is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
 
@@ -56,7 +56,7 @@ public class KrashBetCommand : ICommand
         
         if (botInstance.BotServices.KasinoKrash == null)
         {
-            await botInstance.SendChatMessageAsync("Krash is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("Krash is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         decimal multi;
@@ -73,15 +73,14 @@ public class KrashBetCommand : ICommand
         }
         else
         {
-            multi = Convert.ToDecimal(multiGroup.Value);
+            multi = Convert.ToDecimal(multiGroup.Value, CultureInfo.InvariantCulture);
         }
-        wager = Convert.ToDecimal(amountGroup.Value);
+        wager = Convert.ToDecimal(amountGroup.Value, CultureInfo.InvariantCulture);
         //decimal wagerLimit = 10;
         if (wager > gambler.Balance)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} is not enough to bet {wager} on krash.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(5));
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} is not enough to bet {wager} on krash.", autoDeleteAfter: TimeSpan.FromSeconds(5));
             return;
         }
 
@@ -89,7 +88,7 @@ public class KrashBetCommand : ICommand
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you can't bet more than {wagerLimit} on krash during testing.",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(5));
+                autoDeleteAfter: TimeSpan.FromSeconds(5));
             return;
         }*/
         if (botInstance.BotServices.KasinoKrash.TheGame == null)

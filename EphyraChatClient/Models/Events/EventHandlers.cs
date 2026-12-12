@@ -49,6 +49,25 @@ public class EventHandlers
     public delegate void OnMotdChangedEventHandler(object sender, string roomUuid, ChatMotdModel? motd, ChatEntryOrigin origin);
 
     /// <summary>
+    /// A stream was featured at the top of the room, or taken down (stream is null). GetStream() always has the
+    /// current one. As it shares its spot with the message of the day, featuring a stream also raises OnMotdChanged
+    /// with null if there was a pinned message, and the other way around
+    /// </summary>
+    public delegate void OnStreamChangedEventHandler(object sender, string roomUuid, ChatStreamModel? stream, ChatEntryOrigin origin);
+
+    /// <summary>Somebody was sanctioned (muted) or had a sanction lifted</summary>
+    public delegate void OnSanctionEventHandler(object sender, ChatSanctionModel sanction);
+
+    /// <summary>
+    /// Something happened to one of our side rooms: it was opened, closed, somebody posted in it, its members changed.
+    /// Comes in whether the room is subscribed or not
+    /// </summary>
+    public delegate void OnSideRoomChangedEventHandler(object sender, ChatSideRoomChangedModel change);
+
+    /// <summary>A member was added to, left or was removed from a side room we're subscribed to, or it got a new name or owner</summary>
+    public delegate void OnSideRoomEventEventHandler(object sender, ChatSideRoomEventModel sideRoomEvent);
+
+    /// <summary>
     /// Somebody's display name, avatar or badges changed. Previous is what was known about them before, null if this
     /// client had never come across them
     /// </summary>

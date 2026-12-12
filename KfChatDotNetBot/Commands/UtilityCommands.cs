@@ -18,11 +18,11 @@ public class TempSuppressGambaMessages : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         botInstance.BotServices.TemporarilySuppressGambaMessages = true;
-        await botInstance.SendChatMessageAsync("No more gamba notifs", true);
+        await botInstance.SendChatMessageAsync("No more gamba notifs");
     }
 }
 
@@ -36,11 +36,11 @@ public class EnableGambaMessages : ICommand
     public UserRight RequiredRight => UserRight.Guest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         botInstance.BotServices.TemporarilySuppressGambaMessages = false;
-        await botInstance.SendChatMessageAsync("Gamba notifs back on the menu", true);
+        await botInstance.SendChatMessageAsync("Gamba notifs back on the menu");
     }
 }
 
@@ -54,18 +54,16 @@ public class GetVersionCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var version = Assembly.GetEntryAssembly()?
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         if (version == null)
         {
-            await botInstance.SendChatMessageAsync($"Caught a null when trying to retrieve the bot's assembly version.",
-                true);
+            await botInstance.SendChatMessageAsync($"Caught a null when trying to retrieve the bot's assembly version.");
             return;
         }
-        await botInstance.SendChatMessageAsync($"Bot compiled against {version.Split('+')[1]}", true);
+        await botInstance.SendChatMessageAsync($"Bot compiled against {version.Split('+')[1]}");
     }
 }
 
@@ -84,20 +82,18 @@ public class GetLastActivity : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(10)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var lastActive = await SettingsProvider.GetValueAsync(BuiltIn.Keys.BossmanLastSighting);
         if (lastActive.Value == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, I don't know.", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, I don't know.");
             return;
         }
 
         var activity = lastActive.JsonDeserialize<LastSightingModel>();
         var elapsed = DateTimeOffset.UtcNow - activity!.When;
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, BossmanJack was last seen {elapsed.Humanize(maxUnit: TimeUnit.Day, minUnit: TimeUnit.Second, precision: 2)} ago {activity.Activity}",
-            true);
+            $"{user.FormatUsername()}, BossmanJack was last seen {elapsed.Humanize(maxUnit: TimeUnit.Day, minUnit: TimeUnit.Second, precision: 2)} ago {activity.Activity}");
     }
 }

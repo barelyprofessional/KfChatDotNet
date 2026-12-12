@@ -22,7 +22,6 @@ public class KasinoNewEventCommand : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -34,16 +33,14 @@ public class KasinoNewEventCommand : ICommand
         if (!arguments.TryGetValue("type", out var type))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough arguments. !kasino event new <win-lose, time-prediction> <description>",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(60));
+                $"{user.FormatUsername()}, not enough arguments. !kasino event new <win-lose, time-prediction> <description>", autoDeleteAfter: TimeSpan.FromSeconds(60));
             return;
         }
 
         if (!arguments.TryGetValue("description", out var description))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, not enough arguments. !kasino event new <win-lose, time-prediction> <description>",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(60));
+                $"{user.FormatUsername()}, not enough arguments. !kasino event new <win-lose, time-prediction> <description>", autoDeleteAfter: TimeSpan.FromSeconds(60));
             return;
         }
 
@@ -52,7 +49,7 @@ public class KasinoNewEventCommand : ICommand
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your event description / text with a length of " +
                                                    $"{description.Length} characters exceeds the limit of " +
                                                    $"{settings[BuiltIn.Keys.KasinoEventTextLengthLimit].ToType<int>()} " +
-                                                   $"characters", true);
+                                                   $"characters");
             return;
         }
 
@@ -72,8 +69,7 @@ public class KasinoNewEventCommand : ICommand
         else
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, unknown event type given. Options are win-lose or time-prediction",
-                true, autoDeleteAfter: TimeSpan.FromSeconds(60));
+                $"{user.FormatUsername()}, unknown event type given. Options are win-lose or time-prediction", autoDeleteAfter: TimeSpan.FromSeconds(60));
             return;
         }
 
@@ -95,7 +91,7 @@ public class KasinoNewEventCommand : ICommand
             guide.Replace("{EventId}", newEvent.EventId) +
             $"Start the event: !kasino event {newEvent.EventId} start[br]" +
             $"Abandon the event: !kasino event {newEvent.EventId} abandon[br]" +
-            $"Get event info: !kasino event {newEvent.EventId} info", true);
+            $"Get event info: !kasino event {newEvent.EventId} info");
     }
 }
 
@@ -111,7 +107,6 @@ public class KasinoEventStart : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(300);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -124,15 +119,14 @@ public class KasinoEventStart : ICommand
         var targetEvent = eventList.FirstOrDefault(x => x.EventId == eventId);
         if (targetEvent == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist");
             return;
         }
 
         if (targetEvent.EventState != KasinoEventState.Incomplete)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can be started",
-                true);
+                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can be started");
             return;
         }
 
@@ -143,7 +137,7 @@ public class KasinoEventStart : ICommand
             if (targetEvent.Options.Count == 0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, you can't start a win-lose event with no options.", true);
+                    $"{user.FormatUsername()}, you can't start a win-lose event with no options.");
                 return;
             }
 
@@ -154,7 +148,14 @@ public class KasinoEventStart : ICommand
         targetEvent.EventState = KasinoEventState.PendingAnnouncement;
         await SettingsProvider.SetValueAsJsonObjectAsync(BuiltIn.Keys.KasinoEventData, eventList);
         var msg = $":!: :!: A Keno Kasino event has started! :!: :!:[br]{targetEvent.EventText}[br]{guide}";
-        var msgIds = await botInstance.SendChatMessagesAsync(msg.FancySplitMessage(partSeparator: "[br]"), true);
+        // An event is for everybody, so it's announced in the main room wherever it was started from
+        var msgIds = await botInstance.SendChatMessagesAsync(msg.FancySplitMessage(partSeparator: "[br]"),
+            roomUuid: botInstance.KfClient.MainRoomUuid);
+        if (message.RoomType != RoomType.Public)
+        {
+            await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, event started and announced in the main room");
+        }
+
         var i = 0;
         while (msgIds[0].ChatMessageUuid != null)
         {
@@ -182,7 +183,6 @@ public class KasinoNewEventOption : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -195,22 +195,21 @@ public class KasinoNewEventOption : ICommand
         var targetEvent = eventList.FirstOrDefault(x => x.EventId == eventId);
         if (targetEvent == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist");
             return;
         }
 
         if (targetEvent.EventState != KasinoEventState.Incomplete)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can have their options modified",
-                true);
+                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can have their options modified");
             return;
         }
 
         if (targetEvent.EventType == KasinoEventType.Prediction)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, events based around time predictions can't have options", true);
+                $"{user.FormatUsername()}, events based around time predictions can't have options");
             return;
         }
 
@@ -220,7 +219,7 @@ public class KasinoNewEventOption : ICommand
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, your option text with a length of " +
                                                    $"{optionText.Length} characters exceeds the limit of " +
                                                    $"{settings[BuiltIn.Keys.KasinoEventOptionTextLengthLimit].ToType<int>()} " +
-                                                   $"characters", true);
+                                                   $"characters");
             return;
         }
         var newOption = new KasinoEventOptionModel
@@ -232,7 +231,7 @@ public class KasinoNewEventOption : ICommand
         targetEvent.Options.Add(newOption);
         await SettingsProvider.SetValueAsJsonObjectAsync(BuiltIn.Keys.KasinoEventData, eventList);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, created new option with id {newOption.OptionId}[br]To remove this option, run: !kasino event {targetEvent.EventId} options remove {newOption.OptionId}", true);
+            $"{user.FormatUsername()}, created new option with id {newOption.OptionId}[br]To remove this option, run: !kasino event {targetEvent.EventId} options remove {newOption.OptionId}");
     }
 }
 
@@ -249,7 +248,6 @@ public class KasinoRemoveEventOption : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -262,22 +260,21 @@ public class KasinoRemoveEventOption : ICommand
         var targetEvent = eventList.FirstOrDefault(x => x.EventId == eventId);
         if (targetEvent == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist");
             return;
         }
 
         if (targetEvent.EventState != KasinoEventState.Incomplete)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can have their options modified",
-                true);
+                $"{user.FormatUsername()}, the event is in state '{targetEvent.EventState.Humanize()}'. Only incomplete events can have their options modified");
             return;
         }
 
         if (targetEvent.EventType == KasinoEventType.Prediction)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, events based around time predictions can't have options", true);
+                $"{user.FormatUsername()}, events based around time predictions can't have options");
             return;
         }
 
@@ -285,14 +282,14 @@ public class KasinoRemoveEventOption : ICommand
         var targetOption = targetEvent.Options.FirstOrDefault(x => x.OptionId == optionId);
         if (targetOption == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the option ID you provided does not exist", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the option ID you provided does not exist");
             return;
         }
 
         targetEvent.Options.Remove(targetOption);
         await SettingsProvider.SetValueAsJsonObjectAsync(BuiltIn.Keys.KasinoEventData, eventList);
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()}, removed option with id {targetOption.OptionId}", true);
+            $"{user.FormatUsername()}, removed option with id {targetOption.OptionId}");
     }
 }
 
@@ -308,7 +305,6 @@ public class KasinoGetEventInfo : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -321,7 +317,7 @@ public class KasinoGetEventInfo : ICommand
         var targetEvent = eventList.FirstOrDefault(x => x.EventId == eventId);
         if (targetEvent == null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist", true);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, this event does not exist");
             return;
         }
 
@@ -339,7 +335,7 @@ public class KasinoGetEventInfo : ICommand
 
         response += $"[br]Event Announcement Received: {targetEvent.EventAnnouncementReceived?.ToString("o")}";
         response += $"[br]Selection Time Weighted Payout: {targetEvent.SelectionTimeWeightedPayout}";
-        await botInstance.SendChatMessagesAsync(response.FancySplitMessage(partSeparator: "[br]"), true);
+        await botInstance.SendChatMessagesAsync(response.FancySplitMessage(partSeparator: "[br]"));
     }
 }
 
@@ -357,7 +353,6 @@ public class KasinoGetEvents : ICommand
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -373,6 +368,6 @@ public class KasinoGetEvents : ICommand
             response += $"[br]{targetEvent.EventId} ({targetEvent.EventState.Humanize()}): {targetEvent.EventText}";
         }
         
-        await botInstance.SendChatMessagesAsync(response.FancySplitMessage(partSeparator: "[br]"), true);
+        await botInstance.SendChatMessagesAsync(response.FancySplitMessage(partSeparator: "[br]"));
     }
 }

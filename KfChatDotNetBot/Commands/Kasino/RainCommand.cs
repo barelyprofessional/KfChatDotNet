@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
@@ -19,7 +20,7 @@ public class RainCommand : ICommand
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(90);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -35,15 +36,14 @@ public class RainCommand : ICommand
         {
             var gameDisabledCleanupDelay= TimeSpan.FromMilliseconds(settings[BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay].ToType<int>());
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, rain is currently disabled.", 
-                true, autoDeleteAfter: gameDisabledCleanupDelay);
+                $"{user.FormatUsername()}, rain is currently disabled.", autoDeleteAfter: gameDisabledCleanupDelay);
             return;
         }
         
         var cleanupDelay = TimeSpan.FromSeconds(30);
         if (botInstance.BotServices.KasinoRain == null || !botInstance.BotServices.KasinoRain.IsInitialized())
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rain is not available at this time", true,
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rain is not available at this time",
                 autoDeleteAfter: cleanupDelay);
             return;
         }
@@ -59,15 +59,14 @@ public class RainCommand : ICommand
             if (rain == null) //if there are no lobbies
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, there's no rain currently running. !rain <amount> to start a new rain",
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, there's no rain currently running. !rain <amount> to start a new rain", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (rain.Participants.Contains(user.Id))
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, you're already participating in this rain!", true,
+                    $"{user.FormatUsername()}, you're already participating in this rain!",
                     autoDeleteAfter: cleanupDelay);
                 return;
             }
@@ -75,14 +74,14 @@ public class RainCommand : ICommand
             if (rain.Creator == user.Id)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, you can't participate in your own rain!", true,
+                    $"{user.FormatUsername()}, you can't participate in your own rain!",
                     autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if ((DateTimeOffset.UtcNow - gambler.Created).TotalHours < 4)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you're too fresh for a rain", true, autoDeleteAfter: cleanupDelay);
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you're too fresh for a rain", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
@@ -90,38 +89,34 @@ public class RainCommand : ICommand
             var pluralSuffix = string.Empty;
             if (rain.Participants.Count > 0) pluralSuffix = "s";
             await botInstance.SendChatMessageAsync(
-                $"LFG {user.FormatUsername()} is now a participant! There's now {rain.Participants.Count + 1} participant{pluralSuffix}! Type [ditto]!rain[/ditto] to participate",
-                true, autoDeleteAfter: cleanupDelay);
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid!);
+                $"LFG {user.FormatUsername()} is now a participant! There's now {rain.Participants.Count + 1} participant{pluralSuffix}! Type [ditto]!rain[/ditto] to participate", autoDeleteAfter: cleanupDelay);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid!, ct: ctx);
             return;
         }
         //if you're trying to start the rain
         if (rain != null)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, there's already a rain in progress.",
-                true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, there's already a rain in progress.", autoDeleteAfter: cleanupDelay);
             return;
         }
         
-        decimal decAmount = Convert.ToDecimal(amount.Value);
+        decimal decAmount = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
         if (decAmount <= 0)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't make it rain with nothing.",
-                true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't make it rain with nothing.", autoDeleteAfter: cleanupDelay);
             return;
         }
         if (gambler.Balance < decAmount)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance {await gambler.Balance.FormatKasinoCurrencyAsync()} is not enough to make it rain for {await decAmount.FormatKasinoCurrencyAsync()}.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your balance {await gambler.Balance.FormatKasinoCurrencyAsync()} is not enough to make it rain for {await decAmount.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
         var rainMin = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoRainMinimum)).ToType<decimal>();
         if (decAmount < rainMin)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rain at least {await rainMin.FormatKasinoCurrencyAsync()}", true,
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rain at least {await rainMin.FormatKasinoCurrencyAsync()}",
                 autoDeleteAfter: cleanupDelay);
             return;
         }
@@ -137,8 +132,7 @@ public class RainCommand : ICommand
         var rainCountdown = settings[BuiltIn.Keys.KasinoRainCountdownDuration].ToType<int>();
         var timer = rainCountdown;
         var msg = await botInstance.SendChatMessageAsync(
-            $"🌧️🌧️ {user.FormatUsername()} is making it rain with {await decAmount.FormatKasinoCurrencyAsync()}! Type [ditto]!rain[/ditto] in the next {timer} seconds to join.",
-            true);
+            $"🌧️🌧️ {user.FormatUsername()} is making it rain with {await decAmount.FormatKasinoCurrencyAsync()}! Type [ditto]!rain[/ditto] in the next {timer} seconds to join.");
         var result = await botInstance.WaitForChatMessageAsync(msg, ct: ctx);
         if (!result)
         {
@@ -154,11 +148,11 @@ public class RainCommand : ICommand
             timer--;
             await Task.Delay(1000, ctx);
             await botInstance.KfClient.EditMessageAsync(msg.ChatMessageUuid!,
-                $"🌧️🌧️ {user.FormatUsername()} is making it rain with {await decAmount.FormatKasinoCurrencyAsync()}! Type [ditto]!rain[/ditto] in the next {timer} seconds to join.");
+                $"🌧️🌧️ {user.FormatUsername()} is making it rain with {await decAmount.FormatKasinoCurrencyAsync()}! Type [ditto]!rain[/ditto] in the next {timer} seconds to join.", ct: ctx);
         }
 
         await Task.Delay(100, ctx);
-        await botInstance.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!);
+        await botInstance.KfClient.DeleteMessageAsync(msg.ChatMessageUuid!, ct: ctx);
         // At this point the timer should take care of things but truthfully it's a disaster and probably won't work
     }
 }

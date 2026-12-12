@@ -36,7 +36,70 @@ public partial class EphyraClient
         return await SendJoinAsync(roomUuid, false);
     }
 
+    /// <summary>
+    /// Join a room, keep it joined like <see cref="JoinRoom"/> does, and wait until the host says we're in
+    /// </summary>
+    /// <returns>
+    /// True once joined. False if the host turned the join down for good or it didn't happen within the timeout (in
+    /// which case the client keeps at it, and OnRoomJoined still fires when it gets there)
+    /// </returns>
+    public async Task<bool> JoinRoomAndWaitAsync(string roomUuid, TimeSpan timeout, CancellationToken ct = default)
+    {
+        if (IsJoined(roomUuid)) return true;
+        var waiter = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_stateLock)
+        {
+            (GetRoom(roomUuid).JoinWaiters ??= []).Add(waiter);
+        }
+
+        try
+        {
+            await JoinRoomAsync(roomUuid);
+            // It may have been joined between looking and starting to wait
+            if (IsJoined(roomUuid)) return true;
+            return await waiter.Task.WaitAsync(timeout, ct) == null;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                if (_rooms.TryGetValue(roomUuid, out var room)) room.JoinWaiters?.Remove(waiter);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Leave a room. Mind that for a side room this ends your membership of it: you're out of the direct chat or the
+    /// group for good and the others are told so. To merely stop receiving one use <see cref="UnsubscribeRoomAsync"/>
+    /// </summary>
     public async Task LeaveRoomAsync(string roomUuid)
+    {
+        lock (_stateLock)
+        {
+            var room = GetRoom(roomUuid);
+            room.Desired = false;
+            room.Joined = false;
+            room.Joining = false;
+            if (room.IsSide)
+            {
+                room.SideRoom = null;
+                room.LastSeq = null;
+            }
+        }
+
+        await SendFrameAsync(new LeaveFrame { ChatRoomUuid = roomUuid });
+    }
+
+    /// <summary>
+    /// Stop receiving a side room on this connection without leaving it. You're still a member, OnSideRoomChanged
+    /// still says when somebody posts in it, and joining it again picks up where you left off. Listed rooms don't
+    /// have this, for those there's only <see cref="LeaveRoomAsync"/>
+    /// </summary>
+    public async Task UnsubscribeRoomAsync(string roomUuid)
     {
         lock (_stateLock)
         {
@@ -46,7 +109,8 @@ public partial class EphyraClient
             room.Joining = false;
         }
 
-        await SendFrameAsync(new LeaveFrame { ChatRoomUuid = roomUuid });
+        // The host doesn't answer this one
+        await SendFrameAsync(new UnsubscribeFrame { ChatRoomUuid = roomUuid });
     }
 
     /// <summary>
@@ -106,6 +170,57 @@ public partial class EphyraClient
     }
 
     /// <summary>
+    /// The stream featured at the top of a room. Null if there isn't one or the room hasn't been joined yet
+    /// </summary>
+    public ChatStreamModel? GetStream(string roomUuid)
+    {
+        lock (_stateLock)
+        {
+            return _rooms.TryGetValue(roomUuid, out var room) ? room.Stream : null;
+        }
+    }
+
+    /// <summary>
+    /// How many guests have a room's featured stream open according to the last presence list. Members who are
+    /// watching are in <see cref="GetPresence"/> with Watching set, guests only ever get counted
+    /// </summary>
+    public int GetWatchingGuests(string roomUuid)
+    {
+        lock (_stateLock)
+        {
+            return _rooms.TryGetValue(roomUuid, out var room) ? room.WatchingGuests : 0;
+        }
+    }
+
+    /// <summary>
+    /// What's known about a side room: whether it's a direct chat or a group and who's in it. Null if the room isn't
+    /// a side room, or it's one this client hasn't been subscribed to since it started (the host only says who's in
+    /// a side room when it's joined, <see cref="GetSideRoomAsync"/> asks it outright)
+    /// </summary>
+    public ChatSideRoomModel? GetSideRoom(string roomUuid)
+    {
+        lock (_stateLock)
+        {
+            return _rooms.TryGetValue(roomUuid, out var room) ? room.SideRoom : null;
+        }
+    }
+
+    /// <summary>
+    /// The direct chat with somebody, if this client has been subscribed to it since it started. Null doesn't mean
+    /// there isn't one, <see cref="OpenDirectRoomAsync"/> finds it or makes it
+    /// </summary>
+    public ChatSideRoomModel? FindDirectRoom(string principalUuid)
+    {
+        lock (_stateLock)
+        {
+            return _rooms.Values.Select(room => room.SideRoom).FirstOrDefault(sideRoom =>
+                sideRoom is { Kind: ChatSideRoomKind.Direct } && sideRoom.Members.Any(member =>
+                    string.Equals(member.PrincipalUuid, principalUuid, StringComparison.OrdinalIgnoreCase)) &&
+                !string.Equals(principalUuid, PrincipalUuid, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>
     /// Look up anyone this client has come across, whether through a presence list or because they posted
     /// </summary>
     public ChatPrincipalModel? FindPrincipal(string principalUuid)
@@ -148,7 +263,10 @@ public partial class EphyraClient
     /// Post a message to a room. Doesn't wait around for it to show up: the message comes back through
     /// OnMessagePosted carrying the same ClientNonce, or OnError fires with the nonce as its Ref if the host refuses it
     /// </summary>
-    /// <param name="roomUuid">Room to post to. You have to be joined to it or you'd never see the echo</param>
+    /// <param name="roomUuid">
+    /// Room to post to, listed or side. You have to be joined to it or you'd never see the echo. For a side room that
+    /// means subscribed: <see cref="OpenDirectRoomAsync"/> and <see cref="JoinRoomAndWaitAsync"/> both leave you that way
+    /// </param>
     /// <param name="body">BBCode</param>
     /// <param name="clientNonce">From <see cref="NewClientNonce"/>. Sending the same nonce again is safe, the host posts it once</param>
     /// <param name="ct">Cancellation token</param>
@@ -165,6 +283,12 @@ public partial class EphyraClient
         }
 
         _logger.Debug($"Sending '{body}' to {roomUuid} with nonce {clientNonce}");
+        lock (_stateLock)
+        {
+            // Talking in a side room counts as it being in use
+            if (_rooms.TryGetValue(roomUuid, out var room)) room.LastActivity = DateTime.UtcNow;
+        }
+
         var outcome = await SendPacedAsync(new SendFrame { ChatRoomUuid = roomUuid, Body = body, ClientNonce = clientNonce },
             DateTime.UtcNow + _config.CommandTimeout, ct);
         return outcome == SendOutcome.Sent;
@@ -232,7 +356,8 @@ public partial class EphyraClient
 
     /// <summary>
     /// Pin a message as the room's message of the day, or take the pin down. Waits for the host to confirm. Needs
-    /// the permission to do so, and only listed rooms have one (side rooms don't)
+    /// the permission to do so, and only listed rooms have one (side rooms don't). The pin shares its spot with the
+    /// featured stream (<see cref="SetStreamAsync"/>), so pinning a message takes a featured stream down
     /// </summary>
     /// <param name="roomUuid">Room to set it for</param>
     /// <param name="messageUuid">A message in that room which hasn't been deleted. Null takes the current pin down</param>
@@ -271,6 +396,353 @@ public partial class EphyraClient
             DateTime.UtcNow + _config.CommandTimeout, ct);
         return outcome == SendOutcome.Sent;
     }
+
+    /// <summary>
+    /// Feature a stream at the top of a room, or take the featured stream down. Waits for the host to confirm. Needs
+    /// the permission to do so. The stream shares its spot with the message of the day, so featuring one takes the
+    /// pinned message down
+    /// </summary>
+    /// <param name="roomUuid">Room to set it for</param>
+    /// <param name="streamUrl">
+    /// Link to a YouTube, Twitch, Kick or Rumble stream, at most 512 bytes. The host works out which it is and refuses
+    /// what it can't make sense of (stream_url_invalid). It never fetches anything, so for Rumble it has to be the
+    /// embed link (https://rumble.com/embed/v.../), not the link to the video's page. Null takes the stream down
+    /// </param>
+    /// <param name="ct">Cancellation token</param>
+    public async Task<ChatCommandResultModel> SetStreamAsync(string roomUuid, string? streamUrl, CancellationToken ct = default)
+    {
+        streamUrl = streamUrl?.Trim();
+        if (streamUrl != null && (streamUrl.Length == 0 || Encoding.UTF8.GetByteCount(streamUrl) > MaxStreamUrlBytes))
+        {
+            // The web client doesn't bother the host with these either
+            return new ChatCommandResultModel { Status = ChatCommandStatus.Refused, Code = ErrorCodes.StreamUrlInvalid };
+        }
+
+        if (!IsConnected()) return new ChatCommandResultModel { Status = ChatCommandStatus.NotConnected };
+        _logger.Debug($"Setting the featured stream of {roomUuid} to {streamUrl ?? "nothing"}");
+        var result = await ExecuteOperationAsync(new SetStreamFrame
+        {
+            ChatRoomUuid = roomUuid, StreamUrl = streamUrl, ChatOperationUuid = Guid.NewGuid().ToString()
+        }, null, ct);
+        if (!result.Success)
+        {
+            _logger.Error($"Couldn't set the featured stream of {roomUuid}. Status => {result.Status}; Code => {result.Code}");
+        }
+
+        return result;
+    }
+
+    /// <summary>Longest stream URL the host takes, in bytes</summary>
+    public const int MaxStreamUrlBytes = 512;
+
+    /// <summary>
+    /// Tell the host whether we're watching a room's featured stream, which is what puts us in the watching count
+    /// everybody sees. It's forgotten when the connection drops or the room is rejoined, say it again after
+    /// OnRoomJoined if it's meant to stick
+    /// </summary>
+    public Task<bool> SetStreamWatchingAsync(string roomUuid, bool watching, CancellationToken ct = default)
+    {
+        return SendFrameAsync(new StreamWatchFrame { ChatRoomUuid = roomUuid, Watching = watching }, ct);
+    }
+
+    /// <summary>
+    /// Sanction somebody, which as far as anyone knows means mute them. Waits for the host to confirm. Needs the
+    /// permission to do so
+    /// </summary>
+    /// <param name="principalUuid">Who to sanction</param>
+    /// <param name="roomUuid">Room it applies in. Null makes it apply everywhere</param>
+    /// <param name="expiresAt">When it runs out. Null makes it permanent</param>
+    /// <param name="reason">Reason to record</param>
+    /// <param name="sanctionKind">mute is the only kind the web client knows</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <returns>
+    /// The result's OperationUuid is the UUID of the sanction, which is what <see cref="LiftSanctionAsync"/> takes
+    /// </returns>
+    public async Task<ChatCommandResultModel> SanctionAsync(string principalUuid, string? roomUuid, DateTimeOffset? expiresAt = null,
+        string? reason = null, string sanctionKind = "mute", CancellationToken ct = default)
+    {
+        // The host answers a malformed one of these with an error that doesn't say what it's about, so the operation
+        // would sit there getting resent until it timed out. The web client turns them away itself for the same reason
+        if (!IsCanonicalUuid(principalUuid) || (roomUuid != null && !IsCanonicalUuid(roomUuid)) ||
+            expiresAt?.ToUnixTimeSeconds() <= 0 || string.IsNullOrWhiteSpace(sanctionKind))
+        {
+            return new ChatCommandResultModel { Status = ChatCommandStatus.Refused, Code = ErrorCodes.InvalidRequest };
+        }
+
+        if (!IsConnected()) return new ChatCommandResultModel { Status = ChatCommandStatus.NotConnected };
+        _logger.Debug($"Sanctioning {principalUuid} ({sanctionKind}) in {roomUuid ?? "every room"} until {expiresAt?.ToString("o") ?? "further notice"}");
+        var result = await ExecuteOperationAsync(new SanctionFrame
+        {
+            PrincipalUuid = principalUuid,
+            ChatRoomUuid = roomUuid,
+            SanctionKind = sanctionKind,
+            ExpiresAt = expiresAt?.ToUnixTimeSeconds(),
+            Reason = string.IsNullOrEmpty(reason) ? null : reason,
+            ChatOperationUuid = Guid.NewGuid().ToString()
+        }, null, ct);
+        if (!result.Success)
+        {
+            _logger.Error($"Couldn't sanction {principalUuid}. Status => {result.Status}; Code => {result.Code}");
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Lift a sanction. Waits for the host to confirm. The host answers not_permitted both for a sanction that isn't
+    /// ours to lift and for one that doesn't exist, it won't say which
+    /// </summary>
+    /// <param name="sanctionUuid">UUID of the sanction, which is the OperationUuid <see cref="SanctionAsync"/> returned</param>
+    /// <param name="ct">Cancellation token</param>
+    public async Task<ChatCommandResultModel> LiftSanctionAsync(string sanctionUuid, CancellationToken ct = default)
+    {
+        // Same as for SanctionAsync: a malformed UUID would never get an answer that can be tied back to this
+        if (!IsCanonicalUuid(sanctionUuid))
+        {
+            return new ChatCommandResultModel { Status = ChatCommandStatus.Refused, Code = ErrorCodes.InvalidRequest };
+        }
+
+        if (!IsConnected()) return new ChatCommandResultModel { Status = ChatCommandStatus.NotConnected };
+        _logger.Debug($"Lifting sanction {sanctionUuid}");
+        var result = await ExecuteOperationAsync(new LiftSanctionFrame
+        {
+            ChatSanctionUuid = sanctionUuid, ChatOperationUuid = Guid.NewGuid().ToString()
+        }, null, ct);
+        if (!result.Success)
+        {
+            _logger.Error($"Couldn't lift sanction {sanctionUuid}. Status => {result.Status}; Code => {result.Code}");
+        }
+
+        return result;
+    }
+
+    // 8-4-4-4-12 hex digits and nothing else, which is the only way the host takes them
+    private static bool IsCanonicalUuid(string? value) => value is { Length: 36 } && Guid.TryParseExact(value, "D", out _);
+
+    #endregion
+
+    #region Side rooms
+
+    /// <summary>
+    /// Open the direct chat with somebody, or find the one there already is: there's only ever one per pair of people.
+    /// This is what took the place of whispers. Leaves this connection subscribed to the room, so the next thing to
+    /// do is <see cref="SendMessageAsync"/> to the room it returns
+    /// </summary>
+    /// <param name="principalUuid">Who to talk to. Not ourselves</param>
+    /// <param name="ct">Cancellation token</param>
+    public Task<ChatSideRoomOpenResultModel> OpenDirectRoomAsync(string principalUuid, CancellationToken ct = default)
+    {
+        return OpenSideRoomAsync([principalUuid], null, ct);
+    }
+
+    /// <summary>
+    /// Open a side room. With one other person it's the direct chat with them (see <see cref="OpenDirectRoomAsync"/>),
+    /// with several it's a new group which we own. Leaves this connection subscribed to the room
+    /// </summary>
+    /// <param name="principalUuids">Who to open it with, ourselves not included</param>
+    /// <param name="title">A name for the group. Ignored for a direct chat, those don't have one</param>
+    /// <param name="ct">Cancellation token</param>
+    public async Task<ChatSideRoomOpenResultModel> OpenSideRoomAsync(IEnumerable<string> principalUuids, string? title = null,
+        CancellationToken ct = default)
+    {
+        var principals = principalUuids.Where(principal => !string.IsNullOrWhiteSpace(principal))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // The host won't open a room with ourselves in the list, and the web client doesn't even ask
+        if (principals.Count == 0 || principals.Any(principal => !IsCanonicalUuid(principal) ||
+                                                                 string.Equals(principal, PrincipalUuid, StringComparison.OrdinalIgnoreCase)))
+        {
+            return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.Refused, Code = ErrorCodes.InvalidRequest };
+        }
+
+        if (!IsConnected()) return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.NotConnected };
+        if (principals.Count == 1 && FindDirectRoom(principals[0]) is { } existing && IsJoined(existing.RoomUuid))
+        {
+            return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.Opened, Room = existing };
+        }
+
+        title = string.IsNullOrWhiteSpace(title) || principals.Count == 1 ? null : title.Trim();
+        try
+        {
+            await _sideRoomOpenLock.WaitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.TimedOut };
+        }
+
+        try
+        {
+            var pending = new PendingSideRoomOpen(principals);
+            _pendingSideRoomOpen = pending;
+            _logger.Debug($"Opening a side room with {string.Join(", ", principals)}");
+            var outcome = await SendPacedAsync(new OpenSideRoomFrame { PrincipalUuids = principals, Title = title },
+                DateTime.UtcNow + _config.CommandTimeout, ct);
+            if (outcome != SendOutcome.Sent)
+            {
+                return new ChatSideRoomOpenResultModel
+                {
+                    Status = outcome == SendOutcome.RateLimited ? ChatSideRoomOpenStatus.RateLimited : ChatSideRoomOpenStatus.NotConnected,
+                    Code = outcome == SendOutcome.RateLimited ? ErrorCodes.RateLimited : null
+                };
+            }
+
+            ChatSideRoomModel? room;
+            string? code;
+            try
+            {
+                (room, code) = await pending.Answer.Task.WaitAsync(SideRoomOpenTimeout, ct);
+            }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException)
+            {
+                _logger.Error($"Chat host never answered the request to open a side room with {string.Join(", ", principals)}");
+                return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.TimedOut };
+            }
+
+            if (room == null)
+            {
+                _logger.Error($"Couldn't open a side room with {string.Join(", ", principals)}: {code}");
+                return new ChatSideRoomOpenResultModel
+                {
+                    Status = code switch
+                    {
+                        "disconnected" => ChatSideRoomOpenStatus.NotConnected,
+                        ErrorCodes.RateLimited => ChatSideRoomOpenStatus.RateLimited,
+                        _ => ChatSideRoomOpenStatus.Refused
+                    },
+                    Code = code
+                };
+            }
+
+            lock (_stateLock)
+            {
+                // Somebody wanted this room, so it gets rejoined after a reconnect like any other
+                var state = GetRoom(room.RoomUuid);
+                state.Desired = true;
+                state.LastActivity = DateTime.UtcNow;
+            }
+
+            return new ChatSideRoomOpenResultModel { Status = ChatSideRoomOpenStatus.Opened, Room = room };
+        }
+        finally
+        {
+            _pendingSideRoomOpen = null;
+            _sideRoomOpenLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Add somebody to a group. Not confirmed directly: success shows up as OnSideRoomEvent (if subscribed to the
+    /// room) and OnSideRoomChanged, failure as OnError
+    /// </summary>
+    /// <returns>False if it couldn't be sent</returns>
+    public async Task<bool> InviteToSideRoomAsync(string roomUuid, string principalUuid, CancellationToken ct = default)
+    {
+        var outcome = await SendPacedAsync(new SideRoomMemberFrame { T = "invite", ChatRoomUuid = roomUuid, PrincipalUuid = principalUuid },
+            DateTime.UtcNow + _config.CommandTimeout, ct);
+        return outcome == SendOutcome.Sent;
+    }
+
+    /// <summary>
+    /// Throw somebody out of a group we own. Not confirmed directly, same as <see cref="InviteToSideRoomAsync"/>
+    /// </summary>
+    /// <returns>False if it couldn't be sent</returns>
+    public async Task<bool> RemoveSideRoomMemberAsync(string roomUuid, string principalUuid, CancellationToken ct = default)
+    {
+        var outcome = await SendPacedAsync(new SideRoomMemberFrame { T = "remove_member", ChatRoomUuid = roomUuid, PrincipalUuid = principalUuid },
+            DateTime.UtcNow + _config.CommandTimeout, ct);
+        return outcome == SendOutcome.Sent;
+    }
+
+    /// <summary>
+    /// Name a group, or take its name off again (null or empty). Not confirmed directly, same as <see cref="InviteToSideRoomAsync"/>
+    /// </summary>
+    /// <returns>False if it couldn't be sent</returns>
+    public async Task<bool> SetSideRoomTitleAsync(string roomUuid, string? title, CancellationToken ct = default)
+    {
+        title = string.IsNullOrWhiteSpace(title) ? null : title.Trim();
+        var outcome = await SendPacedAsync(new SideRoomTitleFrame { ChatRoomUuid = roomUuid, Title = title },
+            DateTime.UtcNow + _config.CommandTimeout, ct);
+        return outcome == SendOutcome.Sent;
+    }
+
+    /// <summary>
+    /// Tell the host how far we've read a side room, which is what clears its unread mark for our account everywhere
+    /// it's logged in. Only ever moves forward, never goes past the newest entry received, and is sent at most once a
+    /// second per room (the latest position asked for in that second is the one that goes out). Listed rooms don't
+    /// have read positions, for those this does nothing
+    /// </summary>
+    public Task MarkReadAsync(string roomUuid, long roomSeq)
+    {
+        TimeSpan delay;
+        lock (_stateLock)
+        {
+            if (!_rooms.TryGetValue(roomUuid, out var room) || !room.IsSide) return Task.CompletedTask;
+            if (room.LastSeq != null && roomSeq > room.LastSeq) roomSeq = room.LastSeq.Value;
+            if (!_readPositions.TryGetValue(roomUuid, out var position))
+            {
+                _readPositions[roomUuid] = position = new ReadPosition { Sent = room.SideRoom?.ReadSeq ?? 0 };
+            }
+
+            if (roomSeq <= Math.Max(position.Sent, position.Wanted)) return Task.CompletedTask;
+            position.Wanted = roomSeq;
+            if (position.Scheduled) return Task.CompletedTask;
+            position.Scheduled = true;
+            delay = position.NextSend - DateTime.UtcNow;
+        }
+
+        return SendReadPositionAsync(roomUuid, delay);
+    }
+
+    private async Task SendReadPositionAsync(string roomUuid, TimeSpan delay)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero) await Task.Delay(delay);
+            long seq;
+            long previous;
+            lock (_stateLock)
+            {
+                if (!_readPositions.TryGetValue(roomUuid, out var position)) return;
+                position.Scheduled = false;
+                if (position.Wanted <= position.Sent) return;
+                previous = position.Sent;
+                seq = position.Sent = position.Wanted;
+                position.NextSend = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+            }
+
+            if (await SendFrameAsync(new ReadFrame { ChatRoomUuid = roomUuid, RoomSeq = seq }))
+            {
+                lock (_stateLock)
+                {
+                    if (_rooms.TryGetValue(roomUuid, out var room) && room.SideRoom is { } sideRoom && seq > (sideRoom.ReadSeq ?? 0))
+                    {
+                        room.SideRoom = CopySideRoom(sideRoom, readSeq: seq);
+                    }
+                }
+
+                return;
+            }
+
+            lock (_stateLock)
+            {
+                // Never went out, so the next call for this room gets to try it again. Unless something newer has
+                // been asked for in the meantime, that one is already on its way
+                if (_readPositions.TryGetValue(roomUuid, out var position))
+                {
+                    if (position.Sent == seq) position.Sent = previous;
+                    if (position.Wanted == seq) position.Wanted = previous;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            _logger.Debug(e, $"Failed to send the read position of {roomUuid}");
+        }
+    }
+
+    #endregion
+
+    #region Operations
 
     private async Task<ChatCommandResultModel> RunMessageOperationAsync(string messageUuid,
         Func<long, string, IOperationFrame> frameFactory, bool supersedable, CancellationToken ct)
@@ -350,6 +822,13 @@ public partial class EphyraClient
     }
 
     private async Task<ChatCommandResultModel> ExecuteOperationAsync(IOperationFrame frame, string? messageUuid, CancellationToken ct)
+    {
+        var result = await ExecuteOperationCoreAsync(frame, messageUuid, ct);
+        result.OperationUuid = frame.ChatOperationUuid;
+        return result;
+    }
+
+    private async Task<ChatCommandResultModel> ExecuteOperationCoreAsync(IOperationFrame frame, string? messageUuid, CancellationToken ct)
     {
         var operation = new PendingOperation(frame);
         _operations[frame.ChatOperationUuid] = operation;
@@ -531,8 +1010,8 @@ public partial class EphyraClient
             return false;
         }
 
-        // The host only takes these three while the link to the forum is frozen
-        if (LinkState == "frozen" && frame is not (JoinFrame or QueryOperationFrame or PingFrame))
+        // The host only takes these while the link to the forum is frozen
+        if (LinkState == "frozen" && frame is not (JoinFrame or QueryOperationFrame or PingFrame or StreamWatchFrame))
         {
             _logger.Info($"Not sending {frame.GetType().Name} as the chat is frozen");
             return false;
@@ -632,10 +1111,108 @@ public partial class EphyraClient
             request.Headers.Accept.ParseAdd("application/json");
             return request;
         }, ct);
-        if ((int)response.StatusCode != ChallengeStatusCode) return response;
+        if (!await EphyraChallenge.IsChallengeAsync(response, ct)) return response;
         // HttpClient counts a 203 as success, but what came back is a challenge page and not what was asked for
+        var status = response.StatusCode;
         response.Dispose();
-        throw new HttpRequestException("Chat host is behind a challenge (203) which couldn't be solved", null, HttpStatusCode.NonAuthoritativeInformation);
+        throw new HttpRequestException($"Chat host is behind a challenge ({(int)status}) which couldn't be solved", null, status);
+    }
+
+    /// <summary>
+    /// List the side rooms (direct chats and groups) we're a member of, most recently active first. This is the
+    /// only way to learn about ones that had something posted in them while we weren't connected: compare each
+    /// room's LastMessageSeq with its ReadSeq
+    /// </summary>
+    /// <param name="limit">How many to a page, 1 to 100</param>
+    /// <param name="cursor">NextCursor of the page before, null for the first page</param>
+    /// <param name="ct">Cancellation token</param>
+    public async Task<ChatSideRoomPageModel> GetSideRoomsAsync(int limit = 20, string? cursor = null, CancellationToken ct = default)
+    {
+        var path = $"side_rooms?limit={Math.Clamp(limit, 1, 100)}";
+        if (!string.IsNullOrEmpty(cursor)) path += $"&cursor={Uri.EscapeDataString(cursor)}";
+        using var response = await GetJsonAsync(ApiUri(path), ct);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var page = new ChatSideRoomPageModel();
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return page;
+        if (root.TryGetProperty("rooms", out var rooms) && rooms.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in rooms.EnumerateArray())
+            {
+                if (ParseSideRoom(item) is { } room) page.Rooms.Add(room);
+            }
+        }
+
+        if (root.TryGetProperty("page", out var paging) && paging.ValueKind == JsonValueKind.Object &&
+            paging.TryGetProperty("next_cursor", out var next) && next.ValueKind == JsonValueKind.String)
+        {
+            page.NextCursor = string.IsNullOrEmpty(next.GetString()) ? null : next.GetString();
+        }
+
+        return page;
+    }
+
+    /// <summary>
+    /// Ask the host about one side room: what sort it is, who's in it and where its newest message and our read
+    /// position are. Doesn't need the room to be subscribed
+    /// </summary>
+    /// <returns>Null if there's no such side room or we're not in it</returns>
+    public async Task<ChatSideRoomModel?> GetSideRoomAsync(string roomUuid, CancellationToken ct = default)
+    {
+        using var response = await GetJsonAsync(ApiUri($"side_rooms/{Uri.EscapeDataString(roomUuid)}"), ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var root = document.RootElement;
+        // The web client reads the answer as the row itself. Allow for it being wrapped, it costs nothing
+        if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("chat_room_uuid", out _) &&
+            root.TryGetProperty("room", out var wrapped))
+        {
+            root = wrapped;
+        }
+
+        return ParseSideRoom(root);
+    }
+
+    private static ChatSideRoomModel? ParseSideRoom(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("chat_room_uuid", out var uuid) ||
+            uuid.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(uuid.GetString()))
+        {
+            return null;
+        }
+
+        string? Text(JsonElement parent, string name) =>
+            parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text ? text : null;
+        long? Sequence(string name) =>
+            row.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var seq) && seq >= 0 ? seq : null;
+
+        var kind = Text(row, "side_room_kind") == "group" ? ChatSideRoomKind.Group : ChatSideRoomKind.Direct;
+        var members = new List<ChatSideRoomMemberModel>();
+        if (row.TryGetProperty("members", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var member = BuildMember(Text(item, "principal_uuid"), Text(item, "display_name"), Text(item, "avatar_url"),
+                    item.TryGetProperty("added_at", out var added) ? ToTimestamp(added) : null);
+                if (member != null) members.Add(member);
+            }
+        }
+
+        return new ChatSideRoomModel
+        {
+            RoomUuid = uuid.GetString()!,
+            Kind = kind,
+            Title = kind == ChatSideRoomKind.Group ? Text(row, "title") : null,
+            OwnerPrincipalUuid = kind == ChatSideRoomKind.Group ? Text(row, "owner_principal_uuid") : null,
+            Slug = Text(row, "slug"),
+            Members = members,
+            LastMessageSeq = Sequence("last_message_seq"),
+            ReadSeq = Sequence("read_seq"),
+            RawJson = row.GetRawText()
+        };
     }
 
     /// <summary>

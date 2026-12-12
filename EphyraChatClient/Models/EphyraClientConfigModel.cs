@@ -12,6 +12,26 @@ public class EphyraClientConfigModel
     /// </summary>
     public required Uri ForumBaseUri { get; set; }
     /// <summary>
+    /// The room you think of as home, if there is one. The client joins it and keeps it joined, same as calling
+    /// JoinRoom, and hangs onto the UUID as <see cref="EphyraClient.MainRoomUuid"/> so whatever is handling something
+    /// that happened in a side room has somewhere to announce it without going looking for the setting
+    /// </summary>
+    public string? MainRoomUuid { get; set; }
+    /// <summary>
+    /// Whether to subscribe to side rooms (direct and group chats) as things happen in them. The host says so when
+    /// somebody posts in one of ours whether we're subscribed or not; with this on the client joins the room from
+    /// just before that message, so it comes through OnMessagePosted like any other. Without it you get
+    /// OnSideRoomChanged and what to do about it is up to you
+    /// </summary>
+    public bool FollowSideRooms { get; set; }
+    /// <summary>
+    /// How long a subscribed side room can go without anything being said in it before the client unsubscribes from
+    /// it again (it stays a member). Keeps the number of rooms to rejoin after a reconnect down. With
+    /// <see cref="FollowSideRooms"/> on it resubscribes the moment somebody posts. With it off nothing does that for
+    /// you: OnSideRoomChanged says when somebody posted and joining is your call. Null to stay subscribed for good
+    /// </summary>
+    public TimeSpan? SideRoomIdleTimeout { get; set; } = TimeSpan.FromMinutes(15);
+    /// <summary>
     /// Cookies to start out with. To skip the ticket dance on startup this wants a still valid ephyra_chat_session.
     /// If you're not supplying a <see cref="TicketProvider"/> it also needs the forum cookies (xf_user, xf_session, etc.)
     /// An empty dictionary is fine, it just means the first connection attempt 401s and a ticket gets requested
@@ -35,8 +55,9 @@ public class EphyraClientConfigModel
     /// </summary>
     public Func<CancellationToken, Task<string>>? TicketProvider { get; set; }
     /// <summary>
-    /// Called when a 203 comes back in place of what was asked for (the WebSocket upgrade included), which is how
-    /// KiwiFlare / Tartarus says it wants a challenge solved before it lets anything through. Solve it and return the
+    /// Called when a 203 comes back in place of what was asked for (the WebSocket upgrade included), or a 401 saying
+    /// challenge_required in answer to a POST, which is how KiwiFlare / Tartarus says it wants a challenge solved
+    /// before it lets anything through. Solve it and return the
     /// cookies that prove it (ttrs_clearance), they go in the jar and whatever got the 203 is tried again. Throw if it
     /// can't be solved. Leave null and the client has no way past the challenge, it'll just keep retrying
     /// </summary>

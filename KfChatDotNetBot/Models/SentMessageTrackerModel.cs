@@ -5,7 +5,7 @@ public class SentMessageTrackerModel
     // Unique GUID for each message
     public required string Reference { get; set; }
     /// <summary>
-    /// The raw message. If this was a whisper, it'll include the '/w id msg' payload
+    /// The raw message
     /// </summary>
     public required string Message { get; set; }
     public required SentMessageTrackerStatus Status { get; set; }
@@ -20,10 +20,10 @@ public class SentMessageTrackerModel
     public DateTimeOffset? LastEdited { get; set; } = null;
     public required SentMessageType Type { get; set; }
     /// <summary>
-    /// Contains just the whisper message
+    /// UUID of the room the message was sent to (or would have been). Null only for the placeholders made for
+    /// deleting a message by its UUID
     /// </summary>
-    [Obsolete(ChatBot.WhispersGoneMessage)]
-    public string? WhisperMessage { get; set; }
+    public string? RoomUuid { get; set; }
     /// <summary>
     /// Nonce the message was last sent to Ephyra with. The chat echoes it back which is how the bot knows the message
     /// is its own. Unlike Reference this changes if the message has to be replayed after a disconnect
@@ -51,7 +51,5 @@ public enum SentMessageTrackerStatus
 
 public enum SentMessageType
 {
-    ChatMessage,
-    [Obsolete(ChatBot.WhispersGoneMessage)]
-    Whisper
+    ChatMessage
 }

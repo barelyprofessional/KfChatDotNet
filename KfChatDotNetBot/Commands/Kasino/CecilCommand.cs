@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
@@ -26,7 +27,6 @@ public class CecilCommand : ICommand
         MaxInvocations = 5,
         Window = TimeSpan.FromSeconds(10)
     };
-    public bool WhisperCanInvoke => true;
 
     public decimal HOUSE_EDGE = 0.98m;
 
@@ -34,9 +34,9 @@ public class CecilCommand : ICommand
         GroupCollection arguments,
         CancellationToken ctx)
     {
-        if (message is { IsWhisper: false, MessageUuid: not null })
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
         {
-            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
 
         var cleanupDelay = TimeSpan.FromSeconds(15);
@@ -46,29 +46,26 @@ public class CecilCommand : ICommand
         if (!cecilEnabled)
         {
             await botInstance.ReplyToUser(message, 
-                $"{user.FormatUsername()}, Cecil is currently disabled.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, Cecil is currently disabled.", autoDeleteAfter: cleanupDelay);
             return;
         }
         
         if (!arguments.TryGetValue("bet", out var amount)) //if user just enters !keno
         {
             await botInstance.ReplyToUser(message,
-                $"{user.FormatUsername()}, not enough arguments. !cecil <bet> <optional difficulty> <[i]optional max win > 1[/i] - Cecil Tool: https://i.ddos.lgbt/raw/CecilHelper.html>",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough arguments. !cecil <bet> <optional difficulty> <[i]optional max win > 1[/i] - Cecil Tool: https://i.ddos.lgbt/raw/CecilHelper.html>", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
 
-        var wager = Convert.ToDecimal(amount.Value);
+        var wager = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
         if (gambler == null)
             throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
         if (gambler.Balance < wager)
         {
             await botInstance.ReplyToUser(message,
-                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough for this wager.", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -86,7 +83,7 @@ public class CecilCommand : ICommand
         double result;
         if (arguments.TryGetValue("difficulty", out var diff))
         {
-            difficulty = Convert.ToDouble(diff.Value);
+            difficulty = Convert.ToDouble(diff.Value, CultureInfo.InvariantCulture);
             customDiff = true;
         }
 
@@ -105,10 +102,10 @@ public class CecilCommand : ICommand
         }
         else
         {
-            var mWin = Convert.ToDouble(maxWin.Value);
+            var mWin = Convert.ToDouble(maxWin.Value, CultureInfo.InvariantCulture);
             if (mWin < 1)
             {
-                await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, max win must be greater than 1.", true, autoDeleteAfter: cleanupDelay);
+                await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, max win must be greater than 1.", autoDeleteAfter: cleanupDelay);
                 return;
             }
             var skew = new BetaSkew(difficulty, mWin, 0);
@@ -128,8 +125,7 @@ public class CecilCommand : ICommand
         var green = colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value;
         var color = (payout > wager) ? green : red;
         await botInstance.ReplyToUser(message, 
-            $"{user.FormatUsername()}, Cecil has determined you are due [color={color}]{await payout.FormatKasinoCurrencyAsync()}[/color] from your wager of {await wager.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}",
-            true, autoDeleteAfter: cleanupDelay);
+            $"{user.FormatUsername()}, Cecil has determined you are due [color={color}]{await payout.FormatKasinoCurrencyAsync()}[/color] from your wager of {await wager.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
 
     }
 }

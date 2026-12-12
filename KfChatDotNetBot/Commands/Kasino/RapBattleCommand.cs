@@ -41,7 +41,7 @@ public class RapBattleCommand : ICommand
         MaxInvocations = 5,
         Window = TimeSpan.FromSeconds(20)
     };
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
 
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
@@ -129,7 +129,7 @@ public class RapBattleCommand : ICommand
 
         if (!settings[BuiltIn.Keys.KasinoRapBattleEnabled].ToBoolean())
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rap battles are currently disabled.", true,
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, rap battles are currently disabled.",
                 autoDeleteAfter: disabledDelay);
             return;
         }
@@ -139,8 +139,7 @@ public class RapBattleCommand : ICommand
         if (!RedisReady())
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, rap battles are unavailable right now (the Kasino's Redis backend isn't configured).",
-                true, autoDeleteAfter: disabledDelay);
+                $"{user.FormatUsername()}, rap battles are unavailable right now (the Kasino's Redis backend isn't configured).", autoDeleteAfter: disabledDelay);
             return;
         }
 
@@ -151,7 +150,7 @@ public class RapBattleCommand : ICommand
         // Explicit help works in any state and doesn't touch the game, so handle it before the gate.
         if (argsRaw.Equals("help", StringComparison.OrdinalIgnoreCase))
         {
-            await botInstance.SendChatMessageAsync(BuildHelp(cfg), true, autoDeleteAfter: cfg.CleanupDelay);
+            await botInstance.SendChatMessageAsync(BuildHelp(cfg), autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -180,15 +179,14 @@ public class RapBattleCommand : ICommand
 
                         await botInstance.SendChatMessageAsync(
                             $"{user.FormatUsername()}, {battle.ChallengerUsername} challenged you to a rap battle for " +
-                            $"{await battle.Bet.FormatKasinoCurrencyAsync()}. Reply !rapbattle accept or !rapbattle decline.",
-                            true, autoDeleteAfter: cfg.CleanupDelay);
+                            $"{await battle.Bet.FormatKasinoCurrencyAsync()}. Reply !rapbattle accept or !rapbattle decline.", autoDeleteAfter: cfg.CleanupDelay);
                         return;
                     }
 
                     // The challenger is poking the bot while still waiting on their opponent.
                     await botInstance.SendChatMessageAsync(
                         $"{user.FormatUsername()}, your challenge to {battle.OpponentUsername} is still pending. " +
-                        "Wait for them to accept or decline.", true, autoDeleteAfter: cfg.CleanupDelay);
+                        "Wait for them to accept or decline.", autoDeleteAfter: cfg.CleanupDelay);
                     return;
                 }
 
@@ -199,7 +197,7 @@ public class RapBattleCommand : ICommand
                 {
                     var otherName = isChallenger ? battle.OpponentUsername : battle.ChallengerUsername;
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, you've already dropped your verse. Waiting on {otherName}…", true,
+                        $"{user.FormatUsername()}, you've already dropped your verse. Waiting on {otherName}…",
                         autoDeleteAfter: cfg.CleanupDelay);
                     return;
                 }
@@ -207,7 +205,7 @@ public class RapBattleCommand : ICommand
                 if (string.IsNullOrWhiteSpace(argsRaw))
                 {
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, the beat's running! Drop your bars with !rapbattle <your verse>.", true,
+                        $"{user.FormatUsername()}, the beat's running! Drop your bars with !rapbattle <your verse>.",
                         autoDeleteAfter: cfg.CleanupDelay);
                     return;
                 }
@@ -240,7 +238,7 @@ public class RapBattleCommand : ICommand
                     {
                         await botInstance.SendChatMessageAsync(
                             $"{user.FormatUsername()}, I couldn't find anyone called '{target}'. Check the spelling, " +
-                            $"or challenge them by numeric ID (get it with !whois {target}).", true,
+                            $"or challenge them by numeric ID (get it with !whois {target}).",
                             autoDeleteAfter: cfg.CleanupDelay);
                         RateLimitService.RemoveMostRecentEntry(user, this);
                         return;
@@ -255,7 +253,7 @@ public class RapBattleCommand : ICommand
             }
 
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, that's not valid rap battle syntax.[br]" +
-                BuildHelp(cfg), true, autoDeleteAfter: cfg.CleanupDelay);
+                BuildHelp(cfg), autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
         }
         finally
@@ -289,8 +287,7 @@ public class RapBattleCommand : ICommand
         if (bet < cfg.MinimumBet)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, the minimum rap battle bet is {await cfg.MinimumBet.FormatKasinoCurrencyAsync()}.",
-                true, autoDeleteAfter: cfg.CleanupDelay);
+                $"{challenger.FormatUsername()}, the minimum rap battle bet is {await cfg.MinimumBet.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
         }
@@ -298,7 +295,7 @@ public class RapBattleCommand : ICommand
         if (opponentKfId == challenger.KfId)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, you can't rap battle yourself. Find an opponent.", true,
+                $"{challenger.FormatUsername()}, you can't rap battle yourself. Find an opponent.",
                 autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
@@ -309,7 +306,7 @@ public class RapBattleCommand : ICommand
         if (opponentUser == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, I've never seen a user with ID {opponentKfId}.", true,
+                $"{challenger.FormatUsername()}, I've never seen a user with ID {opponentKfId}.",
                 autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
@@ -318,7 +315,7 @@ public class RapBattleCommand : ICommand
         if (botUsername != null && opponentUser.KfUsername.Equals(botUsername, StringComparison.OrdinalIgnoreCase))
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, you can't rap battle the house.", true,
+                $"{challenger.FormatUsername()}, you can't rap battle the house.",
                 autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
@@ -327,7 +324,7 @@ public class RapBattleCommand : ICommand
         if (await FindBattleForUserAsync(opponentKfId) != null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is already in a rap battle.", true,
+                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is already in a rap battle.",
                 autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
@@ -340,7 +337,7 @@ public class RapBattleCommand : ICommand
         {
             await botInstance.SendChatMessageAsync(
                 $"{challenger.FormatUsername()}, your balance of {await challengerGambler.Balance.FormatKasinoCurrencyAsync()} " +
-                $"isn't enough to put up {await bet.FormatKasinoCurrencyAsync()}.", true,
+                $"isn't enough to put up {await bet.FormatKasinoCurrencyAsync()}.",
                 autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
@@ -350,8 +347,7 @@ public class RapBattleCommand : ICommand
         if (opponentGambler == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is banned from the Kasino and can't battle.",
-                true, autoDeleteAfter: cfg.CleanupDelay);
+                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is banned from the Kasino and can't battle.", autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
         }
@@ -360,8 +356,7 @@ public class RapBattleCommand : ICommand
         if (opponentExclusion != null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is self-excluded and can't be dragged into a battle.",
-                true, autoDeleteAfter: cfg.CleanupDelay);
+                $"{challenger.FormatUsername()}, {opponentUser.FormatUsername()} is self-excluded and can't be dragged into a battle.", autoDeleteAfter: cfg.CleanupDelay);
             RateLimitService.RemoveMostRecentEntry(challenger, this);
             return;
         }
@@ -400,7 +395,7 @@ public class RapBattleCommand : ICommand
             $"🎤 {opponentUser.FormatUsername()}, you've been challenged to a RAP BATTLE by {challenger.FormatUsername()} for " +
             $"{await bet.FormatKasinoCurrencyAsync()} a head. {flourish} Reply [b]!rapbattle accept[/b] to throw down or " +
             $"[b]!rapbattle decline[/b] to back out — you've got {cfg.TimeoutSeconds} seconds. " +
-            $"({challenger.FormatUsername()}'s buy-in is already locked up.)", true);
+            $"({challenger.FormatUsername()}'s buy-in is already locked up.)");
 
         // Record the announcement's UUID (once echoed) so it can be deleted on accept, even across a restart.
         await botInstance.WaitForChatMessageAsync(announcement, TimeSpan.FromSeconds(3), ctx);
@@ -419,7 +414,7 @@ public class RapBattleCommand : ICommand
         if (opponentGambler == null)
         {
             await botInstance.SendChatMessageAsync(
-                $"{opponentUser.FormatUsername()}, you can't accept, you're banned from the Kasino.", true,
+                $"{opponentUser.FormatUsername()}, you can't accept, you're banned from the Kasino.",
                 autoDeleteAfter: cfg.CleanupDelay);
             return;
         }
@@ -428,8 +423,7 @@ public class RapBattleCommand : ICommand
         {
             await botInstance.SendChatMessageAsync(
                 $"{opponentUser.FormatUsername()}, your balance of {await opponentGambler.Balance.FormatKasinoCurrencyAsync()} " +
-                $"isn't enough to match the {await battle.Bet.FormatKasinoCurrencyAsync()} buy-in. Juice up and try again before the clock runs out.",
-                true, autoDeleteAfter: cfg.CleanupDelay);
+                $"isn't enough to match the {await battle.Bet.FormatKasinoCurrencyAsync()} buy-in. Juice up and try again before the clock runs out.", autoDeleteAfter: cfg.CleanupDelay);
             return;
         }
 
@@ -454,7 +448,7 @@ public class RapBattleCommand : ICommand
         await botInstance.SendChatMessageAsync(
             $"🔥 IT'S ON! {battle.ChallengerUsername} vs {battle.OpponentUsername} for a pot of " +
             $"{await pot.FormatKasinoCurrencyAsync()}. Both of you, drop your fire verse with [b]!rapbattle <your bars>[/b]. " +
-            $"You've got {cfg.TimeoutSeconds} seconds. 🎤", true);
+            $"You've got {cfg.TimeoutSeconds} seconds. 🎤");
     }
 
     private async Task HandleDeclineAsync(ChatBot botInstance, RapBattleState battle, RapBattleConfig cfg)
@@ -471,7 +465,7 @@ public class RapBattleCommand : ICommand
         await botInstance.SendChatMessageAsync(
             $"🐔 {battle.OpponentUsername} declined the rap battle. No harm done — {battle.ChallengerUsername}'s " +
             $"buy-in of {await battle.Bet.FormatKasinoCurrencyAsync()} has been returned in full " +
-            $"(now {await newBalance.FormatKasinoCurrencyAsync()}).", true);
+            $"(now {await newBalance.FormatKasinoCurrencyAsync()}).");
     }
 
     private async Task HandleVerseAsync(ChatBot botInstance, UserDbModel user, RapBattleState battle, bool isChallenger,
@@ -488,7 +482,7 @@ public class RapBattleCommand : ICommand
             {
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, that's not a verse, that's a grunt. Give me at least {cfg.MinimumVerseLength} " +
-                    "characters of actual bars with !rapbattle <your verse>.", true, autoDeleteAfter: cfg.CleanupDelay);
+                    "characters of actual bars with !rapbattle <your verse>.", autoDeleteAfter: cfg.CleanupDelay);
                 RateLimitService.RemoveMostRecentEntry(user, this);
                 return;
             }
@@ -498,7 +492,7 @@ public class RapBattleCommand : ICommand
             {
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, a verse needs at least {cfg.MinimumBars} bars separated by full stops — " +
-                    "e.g. [plain]bar one. bar two. bar three.[/plain] Spit it again with !rapbattle <your bars>.", true,
+                    "e.g. [plain]bar one. bar two. bar three.[/plain] Spit it again with !rapbattle <your bars>.",
                     autoDeleteAfter: cfg.CleanupDelay);
                 RateLimitService.RemoveMostRecentEntry(user, this);
                 return;
@@ -524,7 +518,7 @@ public class RapBattleCommand : ICommand
         {
             var otherName = isChallenger ? battle.OpponentUsername : battle.ChallengerUsername;
             await botInstance.SendChatMessageAsync(
-                $"🎤 {user.FormatUsername()} has spit their verse! Waiting on {otherName} to drop theirs…", true,
+                $"🎤 {user.FormatUsername()} has spit their verse! Waiting on {otherName} to drop theirs…",
                 autoDeleteAfter: cfg.CleanupDelay);
             return;
         }
@@ -538,7 +532,7 @@ public class RapBattleCommand : ICommand
         // Fake suspense: make it look like the avelloon is actually weighing the bars before the verdict drops.
         // Keep the tracker so the "evaluating…" line can be deleted once the verdict has posted.
         var evaluating = EvaluatingMessages[RandomShim.Create(StandardRng.Create()).Next(0, EvaluatingMessages.Length)];
-        var evaluatingMsg = await botInstance.SendChatMessageAsync(evaluating, true);
+        var evaluatingMsg = await botInstance.SendChatMessageAsync(evaluating);
         await Task.Delay(TimeSpan.FromMilliseconds(cfg.EvaluatingDelayMs), ctx);
 
         // Both rappers played the cheat: nobody wins, the cheat is burned server-side forever, and the house
@@ -587,7 +581,7 @@ public class RapBattleCommand : ICommand
             $"{winnerName} takes [color={cfg.GreenColor}]{await winnerShare.FormatKasinoCurrencyAsync()}[/color] " +
             $"({winnerPercent:0.##}% of the {await pot.FormatKasinoCurrencyAsync()} pot, balance now {await winnerBalance.FormatKasinoCurrencyAsync()}). " +
             $"As your humble mediator, the Kasino keeps {await casinoCut.FormatKasinoCurrencyAsync()} " +
-            $"({cfg.CasinoCutPercent}% of the pot). Better luck next time, {loserName}. 🎤", true);
+            $"({cfg.CasinoCutPercent}% of the pot). Better luck next time, {loserName}. 🎤");
 
         // The verdict is up, so retire the "evaluating…" suspense line.
         await TryDeleteTrackedMessageAsync(botInstance, evaluatingMsg);
@@ -626,7 +620,7 @@ public class RapBattleCommand : ICommand
             $"🎈🌙 {battle.ChallengerUsername} and {battle.OpponentUsername} — You both invoked the Avelloon on the " +
             $"moon? Foolish, stalker child. Enjoy riggery! Both buy-ins of {await battle.Bet.FormatKasinoCurrencyAsync()} " +
             $"are forfeit to the house ({await pot.FormatKasinoCurrencyAsync()} total), and the cheat has been burned out " +
-            "of the booth forever.", true);
+            "of the booth forever.");
 
         // Best-effort stats: record both as total losses (the money already left at buy-in time).
         try
@@ -711,7 +705,7 @@ public class RapBattleCommand : ICommand
             await botInstance.SendChatMessageAsync(
                 $"⏰ {battle.OpponentUsername} didn't answer the rap battle in time. No harm done — " +
                 $"{battle.ChallengerUsername}'s buy-in of {await battle.Bet.FormatKasinoCurrencyAsync()} is " +
-                $"refunded in full (now {await newBalance.FormatKasinoCurrencyAsync()}).", true);
+                $"refunded in full (now {await newBalance.FormatKasinoCurrencyAsync()}).");
             return;
         }
 
@@ -738,8 +732,7 @@ public class RapBattleCommand : ICommand
             $"{battle.OpponentUsername} is off. The Kasino keeps a {cfg.RefundFeePercent}% mediation fee from each, " +
             $"refunding {battle.ChallengerUsername} {await refund.FormatKasinoCurrencyAsync()} " +
             $"(now {await challengerBalance.FormatKasinoCurrencyAsync()}) and {battle.OpponentUsername} " +
-            $"{await refund.FormatKasinoCurrencyAsync()} (now {await opponentBalance.FormatKasinoCurrencyAsync()}).",
-            true);
+            $"{await refund.FormatKasinoCurrencyAsync()} (now {await opponentBalance.FormatKasinoCurrencyAsync()}).");
     }
 
     // ---- Redis-backed state store (all mutations happen under the Gate) --------------------------------

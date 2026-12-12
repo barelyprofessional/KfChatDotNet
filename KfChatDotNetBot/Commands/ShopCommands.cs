@@ -22,14 +22,13 @@ public class ShopGlobalResetCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -45,7 +44,6 @@ public class ShopGlobalLoanResetCommand : ICommand
     public string? HelpText => "!beg to beg for a loan";
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
-    public bool WhisperCanInvoke => false;
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
     {
         MaxInvocations = 1,
@@ -59,7 +57,7 @@ public class ShopGlobalLoanResetCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -83,7 +81,6 @@ public class ShopHelpCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => false;
 
     private const string KasinoShopHelpLink = "https://i.ddos.lgbt/raw/pgTFLJ.html";
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
@@ -96,13 +93,13 @@ public class ShopHelpCommand : ICommand
         }
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
 
         await botInstance.SendChatMessageAsync(
-            $"{user.FormatUsername()} - Kasino Shop Help Tool: {KasinoShopHelpLink}", true, autoDeleteAfter: TimeSpan.FromSeconds(15));
+            $"{user.FormatUsername()} - Kasino Shop Help Tool: {KasinoShopHelpLink}", autoDeleteAfter: TimeSpan.FromSeconds(15));
         //just gonna link to an html hosted on iddos
     }
 }
@@ -126,7 +123,6 @@ public class ShopSetDifficultyCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => true;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
@@ -141,7 +137,7 @@ public class ShopSetDifficultyCommand : ICommand
         bool shopActive = botInstance.BotServices.KasinoShop != null;
         if (!shopActive)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
@@ -152,8 +148,7 @@ public class ShopSetDifficultyCommand : ICommand
         if (!arguments.TryGetValue("betstr", out var betstr))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, use the cecil tool to set your difficulty. https://i.ddos.lgbt/raw/CecilHelper.html",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, use the cecil tool to set your difficulty. https://i.ddos.lgbt/raw/CecilHelper.html", autoDeleteAfter: cleanupDelay);
             return;
         }
         //validate difficulty string
@@ -170,7 +165,7 @@ public class ShopSetDifficultyCommand : ICommand
         if (typeId != "B" && typeId != "G")
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, distribution type {typeId} is not valid, type must be B for beta or G for gamma.", true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, distribution type {typeId} is not valid, type must be B for beta or G for gamma.", autoDeleteAfter: cleanupDelay);
             return;
         }
         if (typeId == "B")
@@ -178,48 +173,42 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 5)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, Beta profile format error. Expected 5 parameters, but found {parts.Length}.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, Beta profile format error. Expected 5 parameters, but found {parts.Length}.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out double weight) || weight <= 0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, volatility weight value '{parts[1]}' is not valid, value must be a number greater than 0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, volatility weight value '{parts[1]}' is not valid, value must be a number greater than 0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[2], NumberStyles.Any, CultureInfo.InvariantCulture, out double maxWin) || maxWin <= 1.0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, Max Win value '{parts[2]}' is not valid, value must be a number greater than 1.0x.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, Max Win value '{parts[2]}' is not valid, value must be a number greater than 1.0x.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[3], NumberStyles.Any, CultureInfo.InvariantCulture, out double lossRate) || lossRate < 0 || lossRate >= 1.0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, loss rate percentage '{parts[3]}' is not valid, value must be between 0.0 and 1.0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, loss rate percentage '{parts[3]}' is not valid, value must be between 0.0 and 1.0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[4], NumberStyles.Any, CultureInfo.InvariantCulture, out double targetEv) || targetEv <= 0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, target EV calculation setup value '{parts[4]}' is not valid, value must be a number greater than 0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, target EV calculation setup value '{parts[4]}' is not valid, value must be a number greater than 0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (targetEv > 1.0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, house protection violation, target EV value {targetEv} cannot exceed 1.0 (100% RTP).", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, house protection violation, target EV value {targetEv} cannot exceed 1.0 (100% RTP).", autoDeleteAfter: cleanupDelay);
                 return;
             }
         }
@@ -229,40 +218,35 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 4)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, Gamma profile format error. Expected 4 parameters, but found {parts.Length}.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, Gamma profile format error. Expected 4 parameters, but found {parts.Length}.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out double weight) || weight <= 0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, inverse risk weight value '{parts[1]}' is not valid, value must be a number greater than 0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, inverse risk weight value '{parts[1]}' is not valid, value must be a number greater than 0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[2], NumberStyles.Any, CultureInfo.InvariantCulture, out double lossRate) || lossRate < 0 || lossRate >= 1.0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, loss rate percentage '{parts[2]}' is not valid, value must be between 0.0 and 1.0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, loss rate percentage '{parts[2]}' is not valid, value must be between 0.0 and 1.0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (!double.TryParse(parts[3], NumberStyles.Any, CultureInfo.InvariantCulture, out double targetEv) || targetEv <= 0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, target EV calculation setup value '{parts[3]}' is not valid, value must be a number greater than 0.", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, target EV calculation setup value '{parts[3]}' is not valid, value must be a number greater than 0.", autoDeleteAfter: cleanupDelay);
                 return;
             }
 
             if (targetEv > 1.0)
             {
                 await botInstance.SendChatMessageAsync(
-                    $"{user.FormatUsername()}, house protection violation, target EV value {targetEv} cannot exceed 1.0 (100% RTP).", 
-                    true, autoDeleteAfter: cleanupDelay);
+                    $"{user.FormatUsername()}, house protection violation, target EV value {targetEv} cannot exceed 1.0 (100% RTP).", autoDeleteAfter: cleanupDelay);
                 return;
             }
         }
@@ -291,7 +275,6 @@ public class ShopListCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => false;
 
     
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
@@ -304,14 +287,14 @@ public class ShopListCommand : ICommand
         }
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
 
         if (!arguments.TryGetValue("choice", out var choice))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !list <loans|assets|investments|rtp>", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !list <loans|assets|investments|rtp>", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -329,7 +312,7 @@ public class ShopListCommand : ICommand
             case "rtp":
                 await botInstance.BotServices.KasinoShop.PrintRtp(gambler);
                 break;
-            default: await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid choice. !list <loans|assets|investments|rtp>", true, autoDeleteAfter: cleanupDelay); return;
+            default: await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid choice. !list <loans|assets|investments|rtp>", autoDeleteAfter: cleanupDelay); return;
         }
     }
 }
@@ -349,7 +332,6 @@ public class ShopSellCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => false;
 
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
@@ -363,13 +345,13 @@ public class ShopSellCommand : ICommand
         }
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
         if (!arguments.TryGetValue("id", out var id))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, need the item ID of the item you want to sell. !sell <id>", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, need the item ID of the item you want to sell. !sell <id>", autoDeleteAfter: cleanupDelay);
             return;
         }
         int item = Convert.ToInt32(id.Value);
@@ -390,7 +372,7 @@ public class BegCommand : ICommand
         MaxInvocations = 1,
         Window = TimeSpan.FromSeconds(120)
     };
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var cleanupDelay = TimeSpan.FromSeconds(10);
@@ -401,7 +383,7 @@ public class BegCommand : ICommand
         }
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
@@ -424,13 +406,12 @@ public class LoanCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -442,13 +423,13 @@ public class LoanCommand : ICommand
         if (!arguments.TryGetValue("reciever", out var reciever) || !arguments.TryGetValue("amount", out var amount)) //list users active loans
         {
             await botInstance.BotServices.KasinoShop.PrintLoansList(gambler);
-            //await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !loan <id> <amount>", true, autoDeleteAfter: cleanupDelay);
+            //await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !loan <id> <amount>", autoDeleteAfter: cleanupDelay);
             return;
         }
         int id = Convert.ToInt32(reciever.Value);
         if (!botInstance.BotServices.KasinoShop.Gambler_Profiles.ContainsKey(id))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, could not find a kasino shop profile for {id}.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, could not find a kasino shop profile for {id}.", autoDeleteAfter: cleanupDelay);
             return;
         }
         
@@ -471,14 +452,13 @@ public class RepaymentCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -489,13 +469,13 @@ public class RepaymentCommand : ICommand
         await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
         if (!arguments.TryGetValue("reciever", out var reciever) || !arguments.TryGetValue("amount", out var amount))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !repay <id> <amount>", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !repay <id> <amount>", autoDeleteAfter: cleanupDelay);
             return;
         }
         int id = Convert.ToInt32(reciever.Value);
         if (!botInstance.BotServices.KasinoShop.Gambler_Profiles.ContainsKey(id))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, could not find a kasino shop profile for {id}.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, could not find a kasino shop profile for {id}.", autoDeleteAfter: cleanupDelay);
             return;
         }
         decimal amountToPay = Convert.ToDecimal(amount.Value);
@@ -524,7 +504,6 @@ public class ShopSmashableCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -532,7 +511,7 @@ public class ShopSmashableCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -550,7 +529,7 @@ public class ShopSmashableCommand : ICommand
         int smashable = Convert.ToInt32(num.Value);
         if (smashable < 1 || smashable > 3)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid smashable pick, must pick 1, 2, or 3.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid smashable pick, must pick 1, 2, or 3.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await botInstance.BotServices.KasinoShop.ProcessSmashablePurchase(gambler, smashable);
@@ -576,7 +555,6 @@ public class ShopInvestmentsCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -584,7 +562,7 @@ public class ShopInvestmentsCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -598,7 +576,7 @@ public class ShopInvestmentsCommand : ICommand
         {
             await botInstance.SendChatMessageAsync($"1: Gold - ${KasinoShop.GoldBasePriceOz}KKK/oz[br]" +
                                                    $"2: Silver - ${KasinoShop.SilverBasePriceOz}KKK/oz[br]" +
-                                                   $"3: House - ${KasinoShop.BaseHousePrice} KKK", true, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                                                   $"3: House - ${KasinoShop.BaseHousePrice} KKK", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         int item = Convert.ToInt32(num.Value);
@@ -610,7 +588,7 @@ public class ShopInvestmentsCommand : ICommand
                 case 1: investment = 300000; break;
                 case 2: investment = 10000; break;
                 case 3: investment = 100000000; break;
-                default: await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid pick, must pick 1, 2, or 3.", true, autoDeleteAfter: cleanupDelay); return;
+                default: await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid pick, must pick 1, 2, or 3.", autoDeleteAfter: cleanupDelay); return;
             }
         }
         else investment = Convert.ToDecimal(amount.Value);
@@ -630,13 +608,12 @@ public class ShopUpdateGambler : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -671,7 +648,6 @@ public class ShopShoeCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -679,7 +655,7 @@ public class ShopShoeCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -698,7 +674,7 @@ public class ShopShoeCommand : ICommand
         int shoe = Convert.ToInt32(num.Value);
         if (shoe < 1 || shoe > 3)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid shoe pick, must pick 1, 2, or 3.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid shoe pick, must pick 1, 2, or 3.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await botInstance.BotServices.KasinoShop.ProcessShoePurchase(gambler, shoe);
@@ -724,7 +700,6 @@ public class ShopSkinCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -732,7 +707,7 @@ public class ShopSkinCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -771,7 +746,6 @@ public class ShopStakeCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -779,7 +753,7 @@ public class ShopStakeCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -791,7 +765,7 @@ public class ShopStakeCommand : ICommand
 
         if (!arguments.TryGetValue("amount", out var amount))
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, stake your crypto to earn a small amount of interest every day. Minimum stake time: 1 week. !stake <amount>", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, stake your crypto to earn a small amount of interest every day. Minimum stake time: 1 week. !stake <amount>", autoDeleteAfter: cleanupDelay);
             return;
         }
         
@@ -823,7 +797,6 @@ public class ShopUnstakeCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -831,7 +804,7 @@ public class ShopUnstakeCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -851,7 +824,7 @@ public class ShopUnstakeCommand : ICommand
         if (!containsId && !containsAmount && !containsAll)
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you must specify an id or amount to unstake, or all to unstake everything.", true,
+                $"{user.FormatUsername()}, you must specify an id or amount to unstake, or all to unstake everything.",
                 autoDeleteAfter: cleanupDelay);
             return;
         }
@@ -875,7 +848,7 @@ public class SmashCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
+    public SupportedRoomTypes SupportedRoomTypes => SupportedRoomTypes.Public;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -883,7 +856,7 @@ public class SmashCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -908,7 +881,6 @@ public class SponsorShipCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -916,7 +888,7 @@ public class SponsorShipCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -941,7 +913,6 @@ public class SponsorShipBonusCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -949,7 +920,7 @@ public class SponsorShipBonusCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -974,7 +945,6 @@ public class EndSponsorShipCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -982,7 +952,7 @@ public class EndSponsorShipCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1017,7 +987,6 @@ public class ShopDrugsCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1025,7 +994,7 @@ public class ShopDrugsCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1049,8 +1018,7 @@ public class ShopDrugsCommand : ICommand
                 if (!arguments.TryGetValue("amount", out var amountt))
                 {
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, you must specify how much drug you want to buy. !buy drugs weed 1000 !shop drugs weed 1000 !smoke nugs 10",
-                        true, autoDeleteAfter: cleanupDelay);
+                        $"{user.FormatUsername()}, you must specify how much drug you want to buy. !buy drugs weed 1000 !shop drugs weed 1000 !smoke nugs 10", autoDeleteAfter: cleanupDelay);
                     return;
                 }
                 amount = Convert.ToDecimal(amountt.Value);
@@ -1067,8 +1035,7 @@ public class ShopDrugsCommand : ICommand
                 if (ch != "crack")
                 {
                     await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, you must specify how much drug you want to buy. !buy drugs weed 1000 !shop drugs weed 1000 !smoke nugs 10",
-                        true, autoDeleteAfter: cleanupDelay);
+                        $"{user.FormatUsername()}, you must specify how much drug you want to buy. !buy drugs weed 1000 !shop drugs weed 1000 !smoke nugs 10", autoDeleteAfter: cleanupDelay);
                     return;
                 }
 
@@ -1093,7 +1060,7 @@ public class ShopDrugsCommand : ICommand
 
             if (amount < 1)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you have to spend money to buy drugs.", true, autoDeleteAfter: cleanupDelay);
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you have to spend money to buy drugs.", autoDeleteAfter: cleanupDelay);
                 return;
             }
             await botInstance.BotServices.KasinoShop.ProcessDrugUse(gambler, amount, drug);
@@ -1124,7 +1091,6 @@ public class ShopCarCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1132,7 +1098,7 @@ public class ShopCarCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1147,7 +1113,7 @@ public class ShopCarCommand : ICommand
             car = Convert.ToInt32(num.Value);
             if (car < 1 || car > 4)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw)", true, autoDeleteAfter: cleanupDelay);
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw)", autoDeleteAfter: cleanupDelay);
                 return;
             }
             await botInstance.BotServices.KasinoShop.ProcessCarPurchase(gambler, car);
@@ -1161,7 +1127,7 @@ public class ShopCarCommand : ICommand
             else if (carChoice == "civic" || carChoice.Contains("r")) car = 1;
             else
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw)", true, autoDeleteAfter: cleanupDelay);
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw)", autoDeleteAfter: cleanupDelay);
                 return;
             }
             await botInstance.BotServices.KasinoShop.ProcessCarPurchase(gambler, car);
@@ -1173,7 +1139,7 @@ public class ShopCarCommand : ICommand
             {
                 str += $"{i}: {KasinoShop.DefaultCars.ElementAt(i - 1).Value}[br]";
             }
-            await botInstance.SendChatMessageAsync(str, true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync(str, autoDeleteAfter: cleanupDelay);
         }
     }
 }
@@ -1200,7 +1166,6 @@ public class ShopDepositCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1208,7 +1173,7 @@ public class ShopDepositCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1244,7 +1209,6 @@ public class ShopCarJobCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1252,7 +1216,7 @@ public class ShopCarJobCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1281,7 +1245,6 @@ public class ShopWithdrawCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1289,7 +1252,7 @@ public class ShopWithdrawCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -1307,14 +1270,13 @@ public class ShopWithdrawCommand : ICommand
                     $", and you need to finish your wager requirement before you can withdraw. {await botInstance.BotServices.KasinoShop.RemainingWagerReq(gambler).FormatKasinoCurrencyAsync()} remaining to be wagered before you can withdraw.";
             }
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you can withdraw from your kasino balance of {await gambler.Balance.FormatKasinoCurrencyAsync()}. You must withdraw a minimum of {await 5000m.FormatKasinoCurrencyAsync()}{wagerLock}.",
-                true, autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you can withdraw from your kasino balance of {await gambler.Balance.FormatKasinoCurrencyAsync()}. You must withdraw a minimum of {await 5000m.FormatKasinoCurrencyAsync()}{wagerLock}.", autoDeleteAfter: cleanupDelay);
             return;
         }
         decimal withdraw = Convert.ToDecimal(amount!.Value);
         if (withdraw < 5000)
         {
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must withdraw a minimum of {await 5000m.FormatKasinoCurrencyAsync()}.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must withdraw a minimum of {await 5000m.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
         }
         await botInstance.BotServices.KasinoShop.ProcessWithdraw(gambler, withdraw);
     }
@@ -1341,7 +1303,6 @@ public class FlipSwitchCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1349,7 +1310,7 @@ public class FlipSwitchCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -1372,7 +1333,6 @@ public class PushButtonCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1380,7 +1340,7 @@ public class PushButtonCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -1403,7 +1363,6 @@ public class PullLeverCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1411,7 +1370,7 @@ public class PullLeverCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         await botInstance.BotServices.KasinoShop!.ProcessRigging(type);
@@ -1433,7 +1392,6 @@ public class DialCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1441,7 +1399,7 @@ public class DialCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         if (!arguments.TryGetValue("choice", out var choice)) return;
@@ -1465,7 +1423,6 @@ public class KeypadCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1473,7 +1430,7 @@ public class KeypadCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
 
@@ -1499,7 +1456,6 @@ public class PanelCommand : ICommand
         MaxInvocations = 2,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -1507,7 +1463,7 @@ public class PanelCommand : ICommand
         var cleanupDelay = TimeSpan.FromSeconds(10);
         if (botInstance.BotServices.KasinoShop == null)
         {
-            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", true, autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync("KasinoShop is not currently running.", autoDeleteAfter: cleanupDelay);
             return;
         }
         
@@ -1529,7 +1485,7 @@ public static class GlobalShopFunctions
         if (!botInstance.BotServices.KasinoShop!.Gambler_Profiles.ContainsKey(user.KfId))
         {
             await botInstance.BotServices.KasinoShop.CreateProfile(gambler);
-            await botInstance.SendChatMessageAsync($"Created kasino shop profile for {user.FormatUsername()}({user.KfId})", true);
+            await botInstance.SendChatMessageAsync($"Created kasino shop profile for {user.FormatUsername()}({user.KfId})");
         }
         
     }

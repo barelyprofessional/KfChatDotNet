@@ -134,12 +134,11 @@ public static class Extensions
     }
 
     // Placeholder for future expansion involving custom titles
-    public static string FormatUsername(this UserDbModel user)
+    public static string FormatUsername(this UserDbModel user, bool useBbCode = true)
     {
-        // A real mention needs the principal UUID. Users who haven't been seen since the move to Ephyra don't have one
-        return user.PrincipalUuid == null
-            ? $"@{user.KfUsername}"
-            : EphyraChatClient.EphyraBbCode.Mention(user.PrincipalUuid, user.KfUsername);
+        // TERNARY OPERATORS ARE FOR FUCKING NIGGERS
+        if (!useBbCode || user.PrincipalUuid == null) return $"@{user.KfUsername}";
+        return EphyraChatClient.EphyraBbCode.Mention(user.PrincipalUuid, user.KfUsername);
     }
 
     /// <summary>

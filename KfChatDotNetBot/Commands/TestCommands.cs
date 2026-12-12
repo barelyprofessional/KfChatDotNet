@@ -17,7 +17,6 @@ public class EditTestCommand : ICommand
     // Increased timeout as it has to wait for Sneedchat to echo the message and that can be slow sometimes
     public TimeSpan Timeout => TimeSpan.FromSeconds(60);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var logger = LogManager.GetCurrentClassLogger();
@@ -25,7 +24,7 @@ public class EditTestCommand : ICommand
         var iterations = 3;
         var i = 0;
         var delay = 1000;
-        var reference = await botInstance.SendChatMessageAsync($"{msg} {i}", true);
+        var reference = await botInstance.SendChatMessageAsync($"{msg} {i}");
         while (reference.Status == SentMessageTrackerStatus.WaitingForResponse)
         {
             await Task.Delay(100, ctx);
@@ -44,13 +43,13 @@ public class EditTestCommand : ICommand
         {
             i++;
             await Task.Delay(delay, ctx);
-            await botInstance.KfClient.EditMessageAsync(reference.ChatMessageUuid, $"{msg} {i}");
+            await botInstance.KfClient.EditMessageAsync(reference.ChatMessageUuid, $"{msg} {i}", ct: ctx);
         }
 
         await Task.Delay(delay, ctx);
-        await botInstance.KfClient.EditMessageAsync(reference.ChatMessageUuid, "This message will self destruct in 1 second");
+        await botInstance.KfClient.EditMessageAsync(reference.ChatMessageUuid, "This message will self destruct in 1 second", ct: ctx);
         await Task.Delay(delay, ctx);
-        await botInstance.KfClient.DeleteMessageAsync(reference.ChatMessageUuid);
+        await botInstance.KfClient.DeleteMessageAsync(reference.ChatMessageUuid, ct: ctx);
     }
 }
 
@@ -65,7 +64,6 @@ public class TimeoutTestCommand : ICommand
     // Increased timeout as it has to wait for Sneedchat to echo the message and that can be slow sometimes
     public TimeSpan Timeout => TimeSpan.FromSeconds(15);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         await Task.Delay(TimeSpan.FromMinutes(1), ctx);
@@ -83,7 +81,6 @@ public class ExceptionTestCommand : ICommand
     // Increased timeout as it has to wait for Sneedchat to echo the message and that can be slow sometimes
     public TimeSpan Timeout => TimeSpan.FromSeconds(15);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         throw new Exception("Caused by the test exception command");
@@ -101,30 +98,25 @@ public class LengthLimitTestCommand : ICommand
     // Increased timeout as it has to wait for Sneedchat to echo the message and that can be slow sometimes
     public TimeSpan Timeout => TimeSpan.FromSeconds(15);
     public RateLimitOptionsModel? RateLimitOptions => null;
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
         var logger = LogManager.GetCurrentClassLogger();
-        var niceTruncation = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.",
-            true, ChatBot.LengthLimitBehavior.TruncateNicely, 20);
-        var exactTruncation = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.",
-            true, ChatBot.LengthLimitBehavior.TruncateExactly, 20);
+        var niceTruncation = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.", ChatBot.LengthLimitBehavior.TruncateNicely, 20);
+        var exactTruncation = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.", ChatBot.LengthLimitBehavior.TruncateExactly, 20);
         // Would normally get eaten but because we artificially lowered the length limit, it should get sent as-is
-        var doNothing = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.",
-            true, ChatBot.LengthLimitBehavior.DoNothing, 20);
-        var refuseToSend = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.",
-            true, ChatBot.LengthLimitBehavior.RefuseToSend, 20);
+        var doNothing = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.", ChatBot.LengthLimitBehavior.DoNothing, 20);
+        var refuseToSend = await botInstance.SendChatMessageAsync("The quick brown fox jumps over the lazy dog.", ChatBot.LengthLimitBehavior.RefuseToSend, 20);
         await Task.Delay(TimeSpan.FromSeconds(5), ctx);
         logger.Info($"niceTruncation => {niceTruncation.Status}; exactTruncation => {exactTruncation.Status}; doNothing => {doNothing.Status}; refuseToSend => {refuseToSend.Status}");
         if (niceTruncation.ChatMessageUuid != null)
-            await botInstance.KfClient.DeleteMessageAsync(niceTruncation.ChatMessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(niceTruncation.ChatMessageUuid, ct: ctx);
         if (exactTruncation.ChatMessageUuid != null)
-            await botInstance.KfClient.DeleteMessageAsync(exactTruncation.ChatMessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(exactTruncation.ChatMessageUuid, ct: ctx);
         if (doNothing.ChatMessageUuid != null)
-            await botInstance.KfClient.DeleteMessageAsync(doNothing.ChatMessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(doNothing.ChatMessageUuid, ct: ctx);
         // Should never happen
         if (refuseToSend.ChatMessageUuid != null)
-            await botInstance.KfClient.DeleteMessageAsync(refuseToSend.ChatMessageUuid);
+            await botInstance.KfClient.DeleteMessageAsync(refuseToSend.ChatMessageUuid, ct: ctx);
     }
 }
 
@@ -143,9 +135,8 @@ public class RateLimitTestCommand : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(60)
     };
-    public bool WhisperCanInvoke => false;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments, CancellationToken ctx)
     {
-        await botInstance.SendChatMessageAsync("Nigger", true);
+        await botInstance.SendChatMessageAsync("Nigger");
     }
 }

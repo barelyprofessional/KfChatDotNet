@@ -24,6 +24,12 @@ public class EphyraForumClient(HttpClient httpClient, Uri forumBaseUri)
     {
         using var response = await httpClient.GetAsync(new Uri(forumBaseUri, path), ct);
         var content = await response.Content.ReadAsStringAsync(ct);
+        if (await EphyraChallenge.IsChallengeAsync(response, ct))
+        {
+            throw new EphyraTicketException(ChatAdmissionFailure.ChallengeFailed, (int)response.StatusCode,
+                "Forum answered with a challenge instead of a page");
+        }
+
         return ExtractCsrfToken(content) ??
                throw new EphyraTicketException(ChatAdmissionFailure.ForumUnreachable, (int)response.StatusCode,
                    "Couldn't find data-csrf on the page the forum returned");
@@ -43,7 +49,10 @@ public class EphyraForumClient(HttpClient httpClient, Uri forumBaseUri)
     /// <param name="csrfToken">A CSRF token belonging to the session the cookies are for</param>
     /// <param name="ct">Cancellation token</param>
     /// <returns>The ticket (v4.public....). They're only good for a couple of minutes so use it right away</returns>
-    /// <exception cref="EphyraTicketException">Forum said no or didn't answer with a ticket</exception>
+    /// <exception cref="EphyraTicketException">
+    /// Forum said no or didn't answer with a ticket. A Failure of ChallengeFailed means it never got as far as the
+    /// forum: whatever is in front of it wants a challenge solved first, after which it's worth asking again
+    /// </exception>
     public async Task<string> RequestTicketAsync(string csrfToken, CancellationToken ct = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(forumBaseUri, TicketPath));
@@ -63,6 +72,14 @@ public class EphyraForumClient(HttpClient httpClient, Uri forumBaseUri)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
             var status = (int)response.StatusCode;
+            // Has to come first. The 401 a challenged POST gets is a JSON object too, and would otherwise pass for
+            // the forum itself turning us down
+            if (await EphyraChallenge.IsChallengeAsync(response, ct))
+            {
+                throw new EphyraTicketException(ChatAdmissionFailure.ChallengeFailed, status,
+                    $"Forum answered the ticket request with a challenge ({status})");
+            }
+
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 // Only a JSON object is the forum's own refusal. Anything else (a challenge page, an empty body) is
@@ -74,8 +91,7 @@ public class EphyraForumClient(HttpClient httpClient, Uri forumBaseUri)
                     $"Forum refused the ticket request with {status}: {Truncate(body)}");
             }
 
-            // A 203 is KiwiFlare wanting a challenge solved, not a ticket
-            if (status is < 200 or >= 300 || response.StatusCode == HttpStatusCode.NonAuthoritativeInformation)
+            if (status is < 200 or >= 300)
             {
                 throw new EphyraTicketException(ChatAdmissionFailure.ForumUnreachable, status,
                     $"Forum returned {status} to the ticket request");

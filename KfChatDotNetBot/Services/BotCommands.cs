@@ -46,6 +46,10 @@ internal class BotCommands
             return;
         }
 
+        // Whatever gets sent from in here on, and by the commands this starts, goes back to the room the message came
+        // from unless it names another. Undone on the way out, as this runs on the thread that handles every chat
+        // event and the next one may well be about a different room
+        using var replyRoom = _bot.ReplyIn(message.RoomUuid);
         var messageTrimmed = message.MessageRawHtmlDecoded.TrimStart(CommandPrefix);
         foreach (var command in Commands)
         {
@@ -56,7 +60,9 @@ internal class BotCommands
                 var match = regex.Match(messageTrimmed);
                 if (!match.Success) continue;
                 _logger.Debug($"Message matches {regex}");
-                if (!command.WhisperCanInvoke && message.IsWhisper) continue;
+                // Not something that can be done from this sort of room (a game the whole room plays, say). Said
+                // nothing about, same as if the command didn't exist
+                if (!command.SupportedRoomTypes.Supports(message.RoomType)) continue;
                 using var db = new ApplicationDbContext();
                 // Looked up by principal as that's the one thing the chat guarantees. ChatBot links it to the forum ID
                 // before the message gets here, users it couldn't identify have no row and get ignored
@@ -75,12 +81,7 @@ internal class BotCommands
 
                 if (kasinoCommand && Money.IsPermanentlyBannedAsync(user.Id, _cancellationToken).Result)
                 {
-                    if (message.IsWhisper)
-                    {
-                        _ = _bot.SendWhisperAsync(message.Author.Id, $"{message.Author.FormatUsername()}, you've been permanently banned from the kasino. Contact support for more information.");
-                        return;
-                    }
-                    _bot.SendChatMessage($"{message.Author.FormatUsername()}, you've been permanently banned from the kasino. Contact support for more information.", true);
+                    _bot.SendChatMessage($"{message.Author.FormatUsername()}, you've been permanently banned from the kasino. Contact support for more information.");
                     return;
                 }
 
@@ -94,14 +95,8 @@ internal class BotCommands
                         var exclusion = Money.GetActiveExclusionAsync(gambler.Id, ct: _cancellationToken).Result;
                         if (exclusion != null)
                         {
-                            if (message.IsWhisper)
-                            {
-                                _ = _bot.SendWhisperAsync(message.Author.Id,
-                                    $"{message.Author.FormatUsername()}, you're self excluded from the kasino for another {(exclusion.Expires - DateTimeOffset.UtcNow).Humanize(precision: 3)}");
-                                return;
-                            }
                             _bot.SendChatMessage(
-                                $"{message.Author.FormatUsername()}, you're self excluded from the kasino for another {(exclusion.Expires - DateTimeOffset.UtcNow).Humanize(precision: 3)}", true);
+                                $"{message.Author.FormatUsername()}, you're self excluded from the kasino for another {(exclusion.Expires - DateTimeOffset.UtcNow).Humanize(precision: 3)}");
                             return;
                         }
                     }
@@ -109,15 +104,7 @@ internal class BotCommands
                 
                 if (user.UserRight < command.RequiredRight)
                 {
-                    if (message.IsWhisper)
-                    {
-                        _ = _bot.SendWhisperAsync(message.Author.Id,
-                            $"{message.Author.FormatUsername()}, you do not have access to use this command. Your rank: {user.UserRight.Humanize()}; Required rank: {command.RequiredRight.Humanize()}");
-                    }
-                    else
-                    {
-                        _bot.SendChatMessage($"{message.Author.FormatUsername()}, you do not have access to use this command. Your rank: {user.UserRight.Humanize()}; Required rank: {command.RequiredRight.Humanize()}", true);
-                    }
+                    _bot.SendChatMessage($"{message.Author.FormatUsername()}, you do not have access to use this command. Your rank: {user.UserRight.Humanize()}; Required rank: {command.RequiredRight.Humanize()}");
                     if (continueAfterProcess) continue;
                     break;
                 }
@@ -151,7 +138,7 @@ internal class BotCommands
             _logger.Error($"{command.GetType().Name} invoked by {user.KfUsername} timed out");
             _logger.Error(e);
             await _bot.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {command.GetType().Name} failed due to a timeout :(", true,
+                $"{user.FormatUsername()}, {command.GetType().Name} failed due to a timeout :(",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
@@ -160,7 +147,7 @@ internal class BotCommands
             _logger.Error($"{command.GetType().Name} invoked by {user.KfUsername} failed");
             _logger.Error(e);
             await _bot.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {command.GetType().Name} failed due to a retarded error :(", true,
+                $"{user.FormatUsername()}, {command.GetType().Name} failed due to a retarded error :(",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
@@ -169,7 +156,7 @@ internal class BotCommands
             _logger.Error($"{command.GetType().Name} invoked by {user.KfUsername} faulted");
             _logger.Error(task.Exception);
             await _bot.SendChatMessageAsync(
-                $"{user.FormatUsername()}, {command.GetType().Name} failed due to shitty coding :(", true,
+                $"{user.FormatUsername()}, {command.GetType().Name} failed due to shitty coding :(",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
@@ -199,7 +186,7 @@ internal class BotCommands
             _logger.Info($"Payout is {payout:N2}");
             await _bot.SendChatMessageAsync(
                 $"🤑🤑 {user.FormatUsername()} has leveled up to to {newLevel.VipLevel.Icon} {newLevel.VipLevel.Name} Tier {newLevel.Tier} " +
-                $"and received a bonus of {await payout.FormatKasinoCurrencyAsync()}", true, autoDeleteAfter: TimeSpan.FromSeconds(30));
+                $"and received a bonus of {await payout.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(30));
             _logger.Info("Sent notification");
         }
         catch (Exception e)
@@ -225,8 +212,7 @@ internal class BotCommands
         }
 
         await _bot.SendChatMessageAsync(
-            $"{user.FormatUsername()}, please wait {timeRemaining.Humanize(maxUnit: TimeUnit.Minute, minUnit: TimeUnit.Millisecond, precision: 2)} before attempting to run {commandName} again.",
-            true, autoDeleteAfter: autoDeleteAfter);
+            $"{user.FormatUsername()}, please wait {timeRemaining.Humanize(maxUnit: TimeUnit.Minute, minUnit: TimeUnit.Millisecond, precision: 2)} before attempting to run {commandName} again.", autoDeleteAfter: autoDeleteAfter);
     }
 
     private async Task CleanupExpiredRateLimitEntriesTask()
