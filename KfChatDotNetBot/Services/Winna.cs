@@ -19,7 +19,6 @@ public class Winna : IDisposable
     public delegate void OnWsDisconnectionEventHandler(object sender, DisconnectionInfo e);
     public event OnWinnaBetEventHandler? OnWinnaBet;
     public event OnWsDisconnectionEventHandler? OnWsDisconnection;
-    private string? _userAgent;
 
     public Winna(string? proxy = null)
     {

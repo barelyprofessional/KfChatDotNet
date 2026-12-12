@@ -153,7 +153,7 @@ public class KfTokenService
             throw new Exception("data-logged-in attribute missing");
         }
 
-        var success = html.Attributes["data-logged-in"].Value == "true";
+        var success = html.Attributes["data-logged-in"]?.Value == "true";
         if (success)
         {
             await SaveCookies();

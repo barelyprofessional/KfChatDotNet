@@ -93,8 +93,8 @@ public class BlackjackCommand : ICommand
             BuiltIn.Keys.KiwiFarmsGreenColor, BuiltIn.Keys.KiwiFarmsRedColor
         ]);
         var colors = new GameColors(
-            colorSettings[BuiltIn.Keys.KiwiFarmsGreenColor].Value,
-            colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value);
+            colorSettings[BuiltIn.Keys.KiwiFarmsGreenColor].Value ?? throw new InvalidOperationException("Kiwi Farms Green Color was not defined"),
+            colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value ?? throw new InvalidOperationException("Kiwi Farms Red Color was not defined"));
 
         var wager = Convert.ToDecimal(amountStr);
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
@@ -211,8 +211,8 @@ public class BlackjackCommand : ICommand
             BuiltIn.Keys.KiwiFarmsGreenColor, BuiltIn.Keys.KiwiFarmsRedColor
         ]);
         var colors = new GameColors(
-            colorSettings[BuiltIn.Keys.KiwiFarmsGreenColor].Value,
-            colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value);
+            colorSettings[BuiltIn.Keys.KiwiFarmsGreenColor].Value ?? throw new InvalidOperationException("Kiwi Farms Green Color was not defined"),
+            colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value ?? throw new InvalidOperationException("Kiwi Farms Red Color was not defined"));
 
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
 

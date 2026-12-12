@@ -12,7 +12,6 @@ namespace KfChatDotNetBot.Services;
 public class KasinoKrash : IDisposable
 {
     private readonly Logger _logger = LogManager.GetCurrentClassLogger();
-    private Task? _krashTimerTask;
     private IDatabase? _redisDb;
     private ChatBot _kfChatBot;
     private CancellationToken _ct;
@@ -278,7 +277,6 @@ public class KasinoKrash : IDisposable
     }
     public void Dispose()
     {
-        _krashTimerTask?.Dispose();
         GC.SuppressFinalize(this);
     }
 }
