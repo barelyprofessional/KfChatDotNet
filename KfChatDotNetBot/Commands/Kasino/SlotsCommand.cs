@@ -133,7 +133,7 @@ public class SlotsCommand : ICommand
                     throw new InvalidOperationException("board.ExportAndCleanup returned null");
                 }
                 var imageUrl = await Zipline.Upload(finalImageStream, new MediaTypeHeaderValue("image/webp"), "1h", ctx);
-                await botInstance.SendChatMessageAsync($"[spoiler=\"Slots game for {user.FormatUsername().Replace("\"", string.Empty)}\"][img]{imageUrl}[/img][/spoiler]", true,
+                await botInstance.SendChatMessageAsync($"[spoiler=\"Slots game for {GetSpoilerUserName(user.FormatUsername().Replace("\"", string.Empty))}\"][img]{imageUrl}[/img][/spoiler]", true,
                     autoDeleteAfter: TimeSpan.FromSeconds(60)); // delay till slots graphic deletion.
             }
 
@@ -194,6 +194,12 @@ public class SlotsCommand : ICommand
         public decimal Amount { get; set; }
     }
 
+    public static string GetSpoilerUserName(string formatUsername)
+    {
+        int close = formatUsername.IndexOf(']');
+        int nextOpen =  formatUsername.IndexOf('[', close + 1);
+        return formatUsername.Substring(nextOpen + 1, close - nextOpen - 1);
+    }
     private class KiwiSlotBoard : IDisposable
     {
         private const char WILD = 'K', FEATURE = 'L', EXPANDER = 'M';
