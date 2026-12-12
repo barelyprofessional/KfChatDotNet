@@ -17,6 +17,9 @@ public class KasinoKrash : IDisposable
     private CancellationToken _ct;
     public KasinoKrashModel? TheGame;
     public static decimal HOUSE_EDGE = (decimal)0.98;
+    // The state is all public fields, which System.Text.Json won't touch unless told to: without this it writes "{}"
+    // and has nothing to hand the model's constructor when reading
+    private static readonly JsonSerializerOptions StateJsonOptions = new() { IncludeFields = true };
     
     public KasinoKrash(ChatBot kfChatBot, CancellationToken ct = default) //the service itself
     {
@@ -43,7 +46,31 @@ public class KasinoKrash : IDisposable
         if (_redisDb == null) throw new InvalidOperationException("Kasino Krash service isn't initialized");
         var json = await _redisDb.StringGetAsync("Krash.State");
         if (string.IsNullOrEmpty(json)) return null;
-        var data = JsonSerializer.Deserialize<KasinoKrashModel>(json.ToString());
+        KasinoKrashModel? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<KasinoKrashModel>(json.ToString(), StateJsonOptions);
+        }
+        catch (JsonException e)
+        {
+            // Nothing's been paid in or out for a krash until it finishes, so a state that can't be read is one that
+            // can be thrown away. Better than the whole service dying over it
+            _logger.Error("Couldn't read the saved krash state, throwing it away");
+            _logger.Error(e);
+            await RemoveKrashState();
+            return null;
+        }
+
+        // What got saved while the fields weren't being serialized is an empty object, which reads back as a krash
+        // that nobody started
+        // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+        if (data?.Creator?.User == null)
+        {
+            _logger.Info("Saved krash state has nobody in it, throwing it away");
+            await RemoveKrashState();
+            return null;
+        }
+
         return data;
     }
     public async Task RemoveKrashState()
@@ -55,7 +82,7 @@ public class KasinoKrash : IDisposable
     public async Task SaveKrashState(KasinoKrashModel krash)
     {
         if (_redisDb == null) throw new InvalidOperationException("Kasino Krash service isn't initialized");
-        var json = JsonSerializer.Serialize(krash);
+        var json = JsonSerializer.Serialize(krash, StateJsonOptions);
         await _redisDb.StringSetAsync("Krash.State", json, null, When.Always);
     }
 
