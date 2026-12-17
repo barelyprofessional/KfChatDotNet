@@ -395,7 +395,7 @@ public static class BuiltIn
         public static string OwncastCheckInterval = "Owncast.CheckInterval";
         [BuiltInSetting("Whether someone is live on Owncast", SettingValueType.Boolean, "false", BooleanRegex)]
         public static string OwncastPersistedCurrentlyLive = "Owncast.PersistedCurrentlyLive";
-        [BuiltInSetting("Percentage of total wagered amount should be returned for rakeback", SettingValueType.Text, "2.5")]
+        [BuiltInSetting("Percentage of total wagered amount should be returned for ", SettingValueType.Text, "2.5")]
         public static string MoneyRakebackPercentage = "Money.Rakeback.Percentage";
         [BuiltInSetting("Minimum rakeback to pay out. Anything below this willt ell the user to go away", SettingValueType.Text, "10", WholeNumberRegex)]
         public static string MoneyRakebackMinimumAmount = "Money.Rakeback.MinimumAmount";
