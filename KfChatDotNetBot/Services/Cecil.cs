@@ -27,7 +27,7 @@ public static class Cecil
                 baseResult = Beta.InvCDF(betaSkew.Alpha, betaSkew.Beta, scaledR) * betaSkew.CalibratedMaxWin;
                 break;
             case GammaSkew gammaSkew:
-                baseResult = Gamma.InvCDF(gammaSkew.Weight, gammaSkew.Weight, scaledR);
+                baseResult = Gamma.InvCDF(gammaSkew.Weight, gammaSkew.B, scaledR);
                 break;
             default:
                 return 0;
@@ -151,6 +151,6 @@ public class GammaSkew : Skew
 
     public override void Calibrate(double winRate)
     {
-        B = (Weight / TargetEv) * winRate;
+        B = (Weight / TargetEv);// * winRate;
     }
 }
