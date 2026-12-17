@@ -5,6 +5,7 @@ using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Services;
 using KfChatDotNetBot.Settings;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
@@ -28,6 +29,7 @@ public class CecilCommand : ICommand
         Window = TimeSpan.FromSeconds(10)
     };
 
+    public double MAX_DIFFICULTY = 10;
     public decimal HOUSE_EDGE = 0.98m;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
@@ -85,12 +87,18 @@ public class CecilCommand : ICommand
         {
             difficulty = Convert.ToDouble(diff.Value, CultureInfo.InvariantCulture);
             customDiff = true;
+            if (difficulty > MAX_DIFFICULTY)
+            {
+                await botInstance.ReplyToUser(message,
+                    $"{user.FormatUsername()}, difficulty setting must be less than {MAX_DIFFICULTY}");
+            }
         }
 
         if (!customDiff && shopActive &&
             botInstance.BotServices.KasinoShop!.Gambler_Profiles[user.KfId].Difficulty != "")
         {
             var skew = Skew.FromToken(botInstance.BotServices.KasinoShop!.Gambler_Profiles[user.KfId].Difficulty);
+            skew.LossRate = 0;
             skew.Rig((double)HOUSE_EDGE, 0);
             result = Cecil.Consult(skew);
         }
