@@ -37,7 +37,7 @@ public class MinesCommand : ICommand
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     
     private const string BetPattern = @"(?<row>\d+),(?<col>\d+)";
-    private const string ToolUrl = "https://i.ddos.lgbt/raw/KasinoMinesInterface.html";
+    private const string ToolUrl = "https://bossmanjack.net/mines.html";
     
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
     {
