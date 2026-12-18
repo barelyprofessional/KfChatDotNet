@@ -56,7 +56,7 @@ public class CecilCommand : ICommand
         if (!arguments.TryGetValue("bet", out var amount)) //if user just enters !keno
         {
             await botInstance.ReplyToUser(message,
-                $"{user.FormatUsername()}, not enough arguments. !cecil <bet> <optional difficulty> <[i]optional max win > 1[/i] - Cecil Tool: https://i.ddos.lgbt/raw/CecilHelper.html>", autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, not enough arguments. !cecil <bet> <optional difficulty> <[i]optional max win > 1[/i]> - Cecil Tool: https://bossmanjack.net/cecil.html", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
