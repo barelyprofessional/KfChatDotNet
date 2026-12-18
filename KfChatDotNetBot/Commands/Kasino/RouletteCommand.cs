@@ -150,7 +150,7 @@ public class RouletteCommand : ICommand
             return;
         }
         
-        if (wager == 0)
+        if (wager <= 0)
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
@@ -458,7 +458,7 @@ public class RouletteCommand : ICommand
                     .Include(w => w.Gambler)
                     .FirstOrDefaultAsync(w => w.Id == bet.WagerId, cancellationToken: _ct);
 
-                if (wager != null)
+                if (wager != null && !wager.IsComplete)
                 {
                     wager.IsComplete = true;
                     wager.WagerEffect = 0;
@@ -522,6 +522,12 @@ public class RouletteCommand : ICommand
                 if (wager == null)
                 {
                     logger.Error($"Could not find wager {bet.WagerId}");
+                    continue;
+                }
+
+                if (wager.IsComplete)
+                {
+                    logger.Warn($"Skipping already-completed roulette wager {bet.WagerId}");
                     continue;
                 }
 
@@ -607,9 +613,26 @@ public class RouletteCommand : ICommand
             throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
         }
 
-        // Find all incomplete roulette wagers for this user
+        // Only refund bets belonging to the current active round (never a round already spinning)
+        var activeWagerIds = activeRound.Bets
+            .Where(b => b.GamblerId == gambler.Id)
+            .Select(b => b.WagerId)
+            .ToHashSet();
+
+        if (activeWagerIds.Count == 0)
+        {
+            await botInstance.SendChatMessageAsync(
+                $"{user.FormatUsername()}, you don't have any active roulette bets to refund.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
+
+        // Remove bets from active round BEFORE refunding to prevent duplicate refunds
+        activeRound.Bets.RemoveAll(b => b.GamblerId == gambler.Id);
+        await SaveRound(activeRound);
+
         var userWagers = await _dbContext.Wagers
-            .Where(w => w.Gambler.Id == gambler.Id && 
+            .Where(w => activeWagerIds.Contains(w.Id) &&
+                       w.Gambler.Id == gambler.Id && 
                        w.Game == WagerGame.Roulette && 
                        !w.IsComplete)
             .ToListAsync(cancellationToken: ctx);
@@ -639,11 +662,6 @@ public class RouletteCommand : ICommand
                 $"Roulette bet refund for wager {wager.Id}",
                 ct: ctx);
         }
-
-
-        // Remove bets from active round
-        activeRound.Bets.RemoveAll(b => b.GamblerId == gambler.Id);
-        await SaveRound(activeRound);
 
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()}, refunded {userWagers.Count} bet(s) totaling {await totalRefund.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
@@ -675,7 +693,7 @@ public class RouletteCommand : ICommand
                     .Include(w => w.Gambler)
                     .FirstOrDefaultAsync(w => w.Id == bet.WagerId, cancellationToken: ctx);
 
-                if (wager != null)
+                if (wager != null && !wager.IsComplete)
                 {
                     wager.IsComplete = true;
                     wager.WagerEffect = 0;

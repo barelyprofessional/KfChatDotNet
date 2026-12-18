@@ -108,7 +108,7 @@ public class WheelCommand : ICommand
             return;
         }
         
-        if (wager == 0)
+        if (wager <= 0)
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
@@ -131,7 +131,7 @@ public class WheelCommand : ICommand
         if (wheel == null)
             throw new InvalidOperationException($"Something went horribly wrong, couldn't initialize wheel based on difficulty selection");
         // choose target to land on after wheelspin
-        var target = wheel.GetWheelElements()[Money.GetRandomNumber(gambler,0, wheel.GetWheelElements().Count)];
+        var target = wheel.GetWheelElements()[Money.GetRandomNumber(gambler, 0, wheel.GetWheelElements().Count, incrementMaxParam: false)];
         var stepsToTarget = wheel.ComputeGameStepsToTarget(target);
         var wheelDisplayMessage = await botInstance.SendChatMessageAsync(wheel.ConvertWheelToOvalString(), autoDeleteAfter: cleanupDelay);
         while (wheelDisplayMessage.Status != SentMessageTrackerStatus.ResponseReceived)
@@ -172,7 +172,7 @@ public class WheelCommand : ICommand
         decimal newBalance;
         if (win)
         {
-            var wheelPayout = Math.Round(wager * multi - wager, 2);
+            var wheelPayout = wager * multi - wager;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, wheelPayout, WagerGame.Wheel, ct: ctx);
             wheelResultMessage = $"{user.FormatUsername()}, you spun a {multi}x and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON[/COLOR][/B]" +
                                  $" your balance is {await newBalance.FormatKasinoCurrencyAsync()}";

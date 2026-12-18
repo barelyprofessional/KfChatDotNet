@@ -94,24 +94,38 @@ public class KasinoKrash : IDisposable
         }
         if (TheGame.Bets.All(x => x.Gambler.User.KfId != gambler.User.KfId)) return;
         if (!TheGame.KrashAccepted) return;
+        var multi = TheGame.CurrentMulti;
+        if (multi <= 1.00m || multi >= TheGame.FinalMulti) return;
         
         //find which bet is yours
         var index = TheGame.Bets.TakeWhile(bet => bet.Gambler.User.KfId != gambler.User.KfId).Count();
         
         var krashBet = TheGame.Bets[index];
         TheGame.Bets.RemoveAt(index);
-        var multi = TheGame.CurrentMulti;
+        await SaveKrashState(TheGame);
+
+        var freshBalance = (await Money.GetGamblerEntityAsync(krashBet.Gambler.User.Id, ct: _ct))!.Balance;
+        if (freshBalance < krashBet.Wager)
+        {
+            if (freshBalance < 1)
+            {
+                await _kfChatBot.SendChatMessageAsync(
+                    $"{krashBet.Gambler.User.FormatUsername()}, bet nullified due to lack of balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                return;
+            }
+            krashBet.Wager = freshBalance;
+        }
+
         var payout = multi * krashBet.Wager - krashBet.Wager;
         var newBalance = await Money.NewWagerAsync(krashBet.Gambler.Id, krashBet.Wager, payout, WagerGame.Krash, ct: _ct);
         var green = await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsGreenColor);
         await _kfChatBot.SendChatMessageAsync(
-            $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi}x!", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi:N2}x!", autoDeleteAfter: TimeSpan.FromSeconds(10));
         if (_kfChatBot.BotServices.KasinoShop != null)
         {
             await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(krashBet.Gambler, WagerGame.Krash, krashBet.Wager,
                 payout, newBalance);
         }
-        await SaveKrashState(TheGame);
     }
     
     public async Task AddParticipant(GamblerDbModel gambler, decimal wager, decimal multi = -1)
@@ -123,24 +137,30 @@ public class KasinoKrash : IDisposable
             _ = RunGame();
         }
         if (!TheGame.BetsAccepted) return;
+        var existingWager = TheGame.Bets
+            .Where(b => b.Gambler.User.KfId == gambler.User.KfId)
+            .Sum(b => b.Wager);
+        if (existingWager + wager > gambler.Balance)
+        {
+            await _kfChatBot.SendChatMessageAsync(
+                $"{gambler.User.FormatUsername()}, your balance of {await gambler.Balance.FormatKasinoCurrencyAsync()} isn't enough to cover your total krash bets.", autoDeleteAfter: TimeSpan.FromSeconds(5));
+            return;
+        }
         var bet = new KrashBet { Gambler = gambler, Wager = wager, Multi = multi };
         TheGame.Bets.Add(bet);
-        if (_kfChatBot.BotServices.KasinoShop != null)
-        {
-            HOUSE_EDGE = _kfChatBot.BotServices.KasinoShop.DefaultHouseEdgeModifier - _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].HouseEdgeModifier;
-        }
         await SaveKrashState(TheGame);
     }
 
     public async Task StartGame(GamblerDbModel creator, decimal wager, decimal multi = -1)
     {
-        TheGame = new KasinoKrashModel(creator);
-        TheGame.Bets.Add(new KrashBet{Gambler = creator, Wager = wager, Multi = multi});
-        await SaveKrashState(TheGame);
+        var roundHouseEdge = HOUSE_EDGE;
         if (_kfChatBot.BotServices.KasinoShop != null)
         {
-            HOUSE_EDGE = (HOUSE_EDGE + _kfChatBot.BotServices.KasinoShop.DefaultHouseEdgeModifier - _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[creator.User.KfId].HouseEdgeModifier)/2;
+            roundHouseEdge += _kfChatBot.BotServices.KasinoShop.DefaultHouseEdgeModifier;
         }
+        TheGame = new KasinoKrashModel(creator, roundHouseEdge);
+        TheGame.Bets.Add(new KrashBet{Gambler = creator, Wager = wager, Multi = multi});
+        await SaveKrashState(TheGame);
         _ = RunGame();
         
     }
@@ -180,7 +200,7 @@ public class KasinoKrash : IDisposable
         
         //any bets placed after this point will be cancelled, must wait until the last game finishes to start a new one.
         TheGame.BetsAccepted = false;
-        TheGame.KrashAccepted = true;
+        TheGame.KrashAccepted = false;
         await SaveKrashState(TheGame);
         
         //start the display of the game
@@ -192,24 +212,29 @@ public class KasinoKrash : IDisposable
         var green = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsGreenColor)).Value;
         var red = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsRedColor)).Value;
         msg = await _kfChatBot.SendChatMessageAsync($"[center][b][size=200][color=limegreen]{Math.Truncate(TheGame.CurrentMulti*100)/100.0m}x");
+        await _kfChatBot.WaitForChatMessageAsync(msg, ct: _ct);
         var defaultGrowth = 0.01m;
-        interval = TimeSpan.FromSeconds(0.1);
-        timer = new PeriodicTimer(interval);
-        while (await timer.WaitForNextTickAsync(_ct))
+        if (TheGame.FinalMulti > 1.00m)
         {
-            TheGame.KrashAccepted = true;
-            await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={green}]{Math.Truncate(TheGame.CurrentMulti*100)/100}x", ct: _ct);
-            TheGame.CurrentMulti += defaultGrowth;
-            defaultGrowth *= growthRate;
-            growthRate *= growthAcceleration;
-            if (TheGame.CurrentMulti >= TheGame.FinalMulti) break;
+            interval = TimeSpan.FromSeconds(0.1);
+            timer = new PeriodicTimer(interval);
+            while (await timer.WaitForNextTickAsync(_ct))
+            {
+                TheGame.CurrentMulti += defaultGrowth;
+                defaultGrowth *= growthRate;
+                growthRate *= growthAcceleration;
+                if (TheGame.CurrentMulti >= TheGame.FinalMulti) break;
+                TheGame.KrashAccepted = true;
+                await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={green}]{Math.Truncate(TheGame.CurrentMulti*100)/100}x", ct: _ct);
+            }
         }
         //at this point the game crashes and everybody who did not cash out or pre bet on a multi will have balance subtracted, winners will be paid out.
-        await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={red}]{TheGame.FinalMulti}x", ct: _ct);
         TheGame.KrashAccepted = false;
+        await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, $"[center][b][size=200][color={red}]{Math.Truncate(TheGame.FinalMulti*100)/100.0m}x", ct: _ct);
         while (TheGame.Bets.Count >= 1)
         {
             var bet = TheGame.Bets[0];
+            TheGame.Bets.RemoveAt(0);
             var freshBalance = (await Money.GetGamblerEntityAsync(bet.Gambler.User.Id, ct: _ct))!.Balance;
             if (freshBalance < bet.Wager)
             {
@@ -217,17 +242,16 @@ public class KasinoKrash : IDisposable
                 {
                     await _kfChatBot.SendChatMessageAsync(
                         $"{bet.Gambler.User.FormatUsername()}, bet nullified due to lack of balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                    continue;
                 }
-                else
-                {
-                    //scale the bet
-                    var ratio = freshBalance / bet.Wager;
-                    bet.Wager *= ratio;
-                    await _kfChatBot.SendChatMessageAsync(
-                        $"{bet.Gambler.User.FormatUsername()}, due to your poor gambling skills, your bet was scaled down to {await bet.Wager.FormatKasinoCurrencyAsync()} to match your remaining balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                }
+
+                //scale the bet and continue to settle it below
+                bet.Wager = freshBalance;
+                await _kfChatBot.SendChatMessageAsync(
+                    $"{bet.Gambler.User.FormatUsername()}, due to your poor gambling skills, your bet was scaled down to {await bet.Wager.FormatKasinoCurrencyAsync()} to match your remaining balance.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             }
-            else if (bet.Multi <= TheGame.FinalMulti && bet.Multi != -1)
+
+            if (bet.Multi <= TheGame.FinalMulti && bet.Multi != -1)
             {
                 //you win
                 var payout = bet.Multi * bet.Wager - bet.Wager;
@@ -252,7 +276,6 @@ public class KasinoKrash : IDisposable
                         -bet.Wager, newBalance);
                 }
             }
-            TheGame.Bets.RemoveAt(0);
         }
 
         HOUSE_EDGE = 0.98m;
@@ -268,26 +291,27 @@ public class KasinoKrash : IDisposable
     {
         public GamblerDbModel Creator;
         public decimal FinalMulti = 0;
-        public decimal CurrentMulti = 1.01m;
+        public decimal CurrentMulti = 1.00m;
         public List<KrashBet> Bets = new();
         public decimal HouseEdge = 0.98m;
         public bool BetsAccepted = true;
         public bool KrashAccepted = false;
-        public KasinoKrashModel(GamblerDbModel creator)
+        public KasinoKrashModel(GamblerDbModel creator, decimal houseEdge = 0.98m)
         {
-            this.Creator = creator;
-            FinalMulti = GetLinearWeightedRandom(1.01, 25000);
+            Creator = creator;
+            HouseEdge = houseEdge;
+            FinalMulti = GetLinearWeightedRandom(1.00, 25000, (double)houseEdge);
         }
         
-        private decimal GetLinearWeightedRandom(double minValue, double maxValue)
+        private static decimal GetLinearWeightedRandom(double minValue, double maxValue, double houseEdge)
         {
             var random = RandomShim.Create(StandardRng.Create());
             var r = random.NextDouble(); // Returns 0.0 to 1.0
 
-            // The core 1/x logic
+            // The core 1/x logic: values below 1.00 represent instant crash at 1.00x
             var result = 1.0 / (1.0 - r);
-            result *= (double)HOUSE_EDGE;
-            // Clamp the result to your specific range
+            result *= houseEdge;
+            // Clamp the result to [1.00, maxValue] so instant crashes occur with prob (1 - houseEdge)
             if (result < minValue) result = minValue;
             if (result > maxValue) result = maxValue;
 

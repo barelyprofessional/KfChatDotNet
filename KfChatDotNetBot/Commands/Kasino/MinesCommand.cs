@@ -10,6 +10,8 @@ using NLog.LayoutRenderers;
 namespace KfChatDotNetBot.Commands.Kasino;
 
 
+[KasinoCommand]
+[WagerCommand]
 public class MinesCommand : ICommand
 {
     public List<Regex> Patterns => [
@@ -187,6 +189,29 @@ public class MinesCommand : ICommand
                 RateLimitService.RemoveMostRecentEntry(user, this);
                 return;           
             }
+            // Validate picks / coordinates BEFORE creating the game so invalid input cannot leave a 0-pick game active
+            if (arguments.TryGetValue("picks", out var picksCheck) && picksCheck.Success)
+            {
+                if (pick < 1)
+                {
+                    await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must pick at least 1 tile.", autoDeleteAfter: cleanupDelay);
+                    RateLimitService.RemoveMostRecentEntry(user, this);
+                    return;
+                }
+            }
+            else
+            {
+                var seenCoords = new HashSet<(int r, int c)>();
+                foreach (var coord in precisePicks)
+                {
+                    if (coord.r < 0 || coord.r >= boardSize || coord.c < 0 || coord.c >= boardSize || !seenCoords.Add(coord))
+                    {
+                        await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't place duplicate or invalid bets. Use the tool: {ToolUrl}", autoDeleteAfter: cleanupDelay);
+                        RateLimitService.RemoveMostRecentEntry(user, this);
+                        return;
+                    }
+                }
+            }
             //at this point all valid values so good to continue making the game
             await KasinoMines.CreateGame(gambler, wager, boardSize, minesCount);
             var msg = await botInstance.SendChatMessageAsync(
@@ -195,15 +220,6 @@ public class MinesCommand : ICommand
             if (!msgSuccess) throw new InvalidOperationException("Timed out waiting for the message");
             if (pick == 0) //if using coordinates
             {
-                var game = KasinoMines.ActiveGames[gambler.Id];
-                foreach (var coord in precisePicks)
-                {
-                    if (!game.BetsPlaced.Contains(coord) && coord.r >= 0 && coord.r <= game.Size && coord.c >= 0 &&
-                        coord.c <= game.Size) continue;
-                    await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't place duplicate or invalid bets. Use the tool: {ToolUrl}", autoDeleteAfter: cleanupDelay);
-                    RateLimitService.RemoveMostRecentEntry(user, this);
-                    return;
-                }
                 await KasinoMines.Bet(gambler, precisePicks, msg, cashout);
             }
             else //if using picks
@@ -279,11 +295,18 @@ public class MinesCommand : ICommand
             
             if (pick == 0) //if using coordinates
             {
+                if (arguments.TryGetValue("picks", out var picksCheck) && picksCheck.Success)
+                {
+                    await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must pick at least 1 tile.", autoDeleteAfter: cleanupDelay);
+                    RateLimitService.RemoveMostRecentEntry(user, this);
+                    return;
+                }
                 var game = KasinoMines.ActiveGames[gambler.Id];
+                var seenCoords = new HashSet<(int r, int c)>();
                 foreach (var coord in precisePicks)
                 {
-                    if (!game.BetsPlaced.Contains(coord) && coord.r > 0 && coord.r <= game.Size && coord.c > 0 &&
-                        coord.c <= game.Size) continue;
+                    if (!game.BetsPlaced.Contains(coord) && coord.r >= 0 && coord.r < game.Size && coord.c >= 0 &&
+                        coord.c < game.Size && seenCoords.Add(coord)) continue;
                     await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you can't place duplicate or invalid bets. Use the tool: {ToolUrl}", autoDeleteAfter: cleanupDelay);
                     return;
                 }

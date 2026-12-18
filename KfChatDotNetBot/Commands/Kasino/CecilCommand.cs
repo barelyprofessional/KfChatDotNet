@@ -5,7 +5,6 @@ using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Services;
 using KfChatDotNetBot.Settings;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
@@ -29,7 +28,9 @@ public class CecilCommand : ICommand
         Window = TimeSpan.FromSeconds(10)
     };
 
+    public const double MIN_DIFFICULTY = 0.01;
     public double MAX_DIFFICULTY = 10;
+    public const double MAX_MAXWIN = 10000;
     public decimal HOUSE_EDGE = 0.98m;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
@@ -61,6 +62,13 @@ public class CecilCommand : ICommand
         }
 
         var wager = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
+        if (wager <= 0)
+        {
+            await botInstance.ReplyToUser(message,
+                $"{user.FormatUsername()}, your wager must be greater than zero.", autoDeleteAfter: cleanupDelay);
+            RateLimitService.RemoveMostRecentEntry(user, this);
+            return;
+        }
         var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
         if (gambler == null)
             throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
@@ -87,10 +95,12 @@ public class CecilCommand : ICommand
         {
             difficulty = Convert.ToDouble(diff.Value, CultureInfo.InvariantCulture);
             customDiff = true;
-            if (difficulty > MAX_DIFFICULTY)
+            if (difficulty < MIN_DIFFICULTY || difficulty > MAX_DIFFICULTY)
             {
                 await botInstance.ReplyToUser(message,
-                    $"{user.FormatUsername()}, difficulty setting must be less than {MAX_DIFFICULTY}");
+                    $"{user.FormatUsername()}, difficulty setting must be between {MIN_DIFFICULTY} and {MAX_DIFFICULTY}.", autoDeleteAfter: cleanupDelay);
+                RateLimitService.RemoveMostRecentEntry(user, this);
+                return;
             }
         }
 
@@ -111,9 +121,10 @@ public class CecilCommand : ICommand
         else
         {
             var mWin = Convert.ToDouble(maxWin.Value, CultureInfo.InvariantCulture);
-            if (mWin < 1)
+            if (mWin <= 1 || mWin > MAX_MAXWIN)
             {
-                await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, max win must be greater than 1.", autoDeleteAfter: cleanupDelay);
+                await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, max win must be greater than 1 and at most {MAX_MAXWIN}.", autoDeleteAfter: cleanupDelay);
+                RateLimitService.RemoveMostRecentEntry(user, this);
                 return;
             }
             var skew = new BetaSkew(difficulty, mWin, 0);

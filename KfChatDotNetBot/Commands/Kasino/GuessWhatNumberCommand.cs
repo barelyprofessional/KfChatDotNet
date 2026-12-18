@@ -71,7 +71,7 @@ public class GuessWhatNumberCommand : ICommand
             return;
         }
         
-        if (wager == 0)
+        if (wager <= 0)
         {
             await botInstance.ReplyToUser(message,
                 $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
@@ -88,7 +88,7 @@ public class GuessWhatNumberCommand : ICommand
             ]);
         if (guess == answer)
         {
-            var effect = wager * 9;
+            var effect = wager * 8.8m;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, effect, WagerGame.GuessWhatNumber, ct: ctx);
             await botInstance.ReplyToUser(message,
                 $"{user.FormatUsername()}, [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]correct![/color] You won {await effect.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);

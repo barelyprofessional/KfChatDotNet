@@ -269,18 +269,19 @@ public class Planes : ICommand
         decimal newBalance;
         if ((fullCounter - 3) % CarrierCount == 0) //if you landed on the carrier
         {
-            var win = plane.MultiTracker * wager;
-            newBalance = await Money.NewWagerAsync(gambler.Id, wager, win, WagerGame.Planes, ct: ctx);
+            var payout = plane.MultiTracker * wager;
+            var net = payout - wager;
+            newBalance = await Money.NewWagerAsync(gambler.Id, wager, net, WagerGame.Planes, ct: ctx);
             planesDisplay = GetGameBoard(fullCounter, planesBoards, plane, CarrierCount, noseUp);
             await botInstance.KfClient.EditMessageAsync(msgId.ChatMessageUuid, $"[size={size}]" + planesDisplay, ct: ctx);
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]successfully landed with {await win.FormatKasinoCurrencyAsync()} from a total {plane.MultiTracker:N2}x multi![/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+                $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]successfully landed with {await payout.FormatKasinoCurrencyAsync()} from a total {plane.MultiTracker:N2}x multi![/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             botInstance.ScheduleMessageAutoDelete(msgId, cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
             if (botInstance.BotServices.KasinoShop != null)
             {
                 await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Planes, wager, win, newBalance);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Planes, wager, net, newBalance);
             }
             //---------------------------------------------------------------------------------------
             return;

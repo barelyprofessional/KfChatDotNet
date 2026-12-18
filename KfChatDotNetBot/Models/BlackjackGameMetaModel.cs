@@ -129,6 +129,36 @@ public static class BlackjackHelper
         
         return value;
     }
+
+    /// <summary>
+    /// Check if hand is a soft hand (contains an Ace currently valued at 11)
+    /// </summary>
+    public static bool IsSoftHand(List<Card> hand)
+    {
+        int value = 0;
+        int aces = 0;
+
+        foreach (var card in hand)
+        {
+            if (card.Rank == "A")
+            {
+                aces++;
+                value += 11;
+            }
+            else
+            {
+                value += card.GetValue();
+            }
+        }
+
+        while (value > 21 && aces > 0)
+        {
+            value -= 10;
+            aces--;
+        }
+
+        return aces > 0;
+    }
     
     /// <summary>
     /// Check if hand is blackjack (21 with 2 cards)

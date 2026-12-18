@@ -285,6 +285,11 @@ public class KasinoMines
     public async Task SaveActiveGames(int gamblerId)
     {
         if (_redisDb == null) throw new InvalidOperationException("Kasino mines service isn't initialized");
+        if (ActiveGames.Count == 0)
+        {
+            await _redisDb.KeyDeleteAsync($"Mines.State.{gamblerId}");
+            return;
+        }
         var options = new JsonSerializerOptions
         {
             IncludeFields = true,
@@ -294,21 +299,46 @@ public class KasinoMines
         await _redisDb.StringSetAsync($"Mines.State.{gamblerId}", json, null, When.Always);
     }
 
+    /// <summary>
+    /// Atomically deletes the gambler's saved Mines state from Redis so concurrent cashouts/actions cannot double-settle.
+    /// Returns true only if a live game key was actually deleted by this call.
+    /// </summary>
+    public async Task<bool> KillGame(int gamblerId)
+    {
+        if (_redisDb == null) throw new InvalidOperationException("Kasino mines service isn't initialized");
+        ActiveGames.Remove(gamblerId);
+        return await _redisDb.KeyDeleteAsync($"Mines.State.{gamblerId}");
+    }
+
     public async Task RemoveGame(int gamblerId)
     {
         await GetSavedGames(gamblerId);
         //attempt to delete the message if its there
-        var lastMsgId = ActiveGames[gamblerId].LastMessageId;
-        if (lastMsgId != null)
+        if (ActiveGames.TryGetValue(gamblerId, out var existing) && existing.LastMessageId != null)
         {
-            _kfChatBot.ScheduleMessageAutoDelete(lastMsgId, TimeSpan.FromSeconds(15));
+            _kfChatBot.ScheduleMessageAutoDelete(existing.LastMessageId, TimeSpan.FromSeconds(15));
         }
-        ActiveGames.Remove(gamblerId);
-        await SaveActiveGames(gamblerId);
+        await KillGame(gamblerId);
     }
 
     public async Task Cashout(KasinoMinesGame game)
     {
+        // Kill the game immediately in Redis before any payout or blocking chat I/O to prevent double cashout races
+        var killed = await KillGame(game.Creator.Id);
+        if (!killed) return;
+
+        if (game.BetsPlaced.Count == 0)
+        {
+            if (game.LastMessageId != null)
+            {
+                _kfChatBot.ScheduleMessageAutoDelete(game.LastMessageId, TimeSpan.FromSeconds(15));
+            }
+            await _kfChatBot.SendChatMessageAsync(
+                $"{game.Creator.User.FormatUsername()}, your mines game had no tiles revealed and was cancelled.",
+                autoDeleteAfter: TimeSpan.FromSeconds(15));
+            return;
+        }
+
         decimal payout = game.Wager;
         decimal mines = game.Mines;
         decimal size2 = game.Size * game.Size;
@@ -317,6 +347,9 @@ public class KasinoMines
         {
             payout *= ((size2 - i) / (gems-i));
         }
+        var net = payout - game.Wager;
+        var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
+
         //edit the message with the board to show all the mine locations if you won 💣💎⬜
         string str = "";
         for (int r = 0; r < game.Size; r++)
@@ -335,13 +368,14 @@ public class KasinoMines
             }
             str += "[br]";
         }
-        await _kfChatBot.KfClient.EditMessageAsync(game.LastMessageId!, str);
-        var net = payout - game.Wager;
-        var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
+        if (game.LastMessageId != null)
+        {
+            await _kfChatBot.KfClient.EditMessageAsync(game.LastMessageId, str);
+            _kfChatBot.ScheduleMessageAutoDelete(game.LastMessageId, TimeSpan.FromSeconds(15));
+        }
         
         await _kfChatBot.SendChatMessageAsync(
             $"{game.Creator.User.FormatUsername()}, you won {await payout.FormatKasinoCurrencyAsync()} from your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems while avoiding {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
-        await RemoveGame(game.Creator.Id);
     }
         
     public async Task<bool> Bet(GamblerDbModel gambler, int count, SentMessageTrackerModel msg, bool cashOut) //returns false if you hit a bomb, true if you didn't
@@ -476,34 +510,36 @@ public class KasinoMines
         else bets = coords;
         foreach (var coord in bets) //the main portion of the game
         {
-            var r = Money.GetRandomNumber(game.Creator, 0, 100);
+            var r = Money.GetRandomNumber(game.Creator, 0, 100, incrementMaxParam: false);
             await Task.Delay(100);
             if (game.MinesBoard[coord.r][ coord.c] == 'M')
             {
+                // Kill the game immediately before chat I/O so the player cannot cash out during explosion animation
+                if (!await KillGame(gamblerId)) return false;
                 game.BetsPlaced.Add(coord);
-                await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
-                _ = game.Explode((coord.r, coord.c), msg);
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
+                await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
+                _ = game.Explode((coord.r, coord.c), msg);
                 await _kfChatBot.SendChatMessageAsync(
                     $"{game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
-                await RemoveGame(gamblerId);
                 return false;
             }
             
-            if (r > 100 * HOUSE_EDGE && game.BetsPlaced.Count == 0)//if you didn't lose, check to see if the switch was flipped (only on the first round)
+            if (r >= 100 * HOUSE_EDGE && game.BetsPlaced.Count == 0)//if you didn't lose, check to see if the switch was flipped (only on the first round)
             {
+                // Kill the game immediately before chat I/O so the player cannot cash out during explosion animation
+                if (!await KillGame(gamblerId)) return false;
                 game.BetsPlaced.Add(coord);
+                var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
+                var net = -game.Wager;
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());   
                 await game.RigBoard(coord);
                 await Task.Delay(75);
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
                 _ = game.Explode(coord, msg);
-                var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
-                var net = -game.Wager;
                 await _kfChatBot.SendChatMessageAsync(
                     $"R! {game.Creator.User.FormatUsername()}, you lost your {await game.Wager.FormatKasinoCurrencyAsync()} bet on mines, collecting {game.BetsPlaced.Count} gems until you hit one of {game.Mines} mines. Net: {await net.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(15));
-                await RemoveGame(gamblerId);
                 return false;
             }
             else

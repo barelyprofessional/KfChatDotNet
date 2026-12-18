@@ -109,7 +109,7 @@ public class LambchopCommand : ICommand
             return;
         }
         
-        if (wager == 0)
+        if (wager <= 0)
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}",
@@ -289,7 +289,7 @@ public class LambchopCommand : ICommand
         if (win)
         {
             var multi = LambchopPayoutMultiplier(targetTile);
-            var lambchopPayout = Math.Round(wager * multi - wager, 2);
+            var lambchopPayout = wager * multi - wager;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, lambchopPayout, WagerGame.LambChop, ct: ctx);
             lambchopResultMessage = $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON[/COLOR][/B]" +
                                     $" | Multi {multi} | Balance {await newBalance.FormatKasinoCurrencyAsync()}";
@@ -341,11 +341,9 @@ public class LambchopCommand : ICommand
                 int minDeathTile = Math.Max(0, FIELD_LENGTH - 3);
                 return Money.GetRandomNumber(gambler, minDeathTile, FIELD_LENGTH, incrementMaxParam:false); // return 15 means dying on the last tile xd
             }
-            else
-            {
-                // Player fail, random tile in the path becomes death tile
-                return Money.GetRandomNumber(gambler,0, FIELD_LENGTH, incrementMaxParam:false);
-            }
+
+            // Player fail, random tile in the path becomes death tile
+            return Money.GetRandomNumber(gambler,0, FIELD_LENGTH, incrementMaxParam:false);
         }
 
         // Tiles 1 - 15
@@ -358,7 +356,7 @@ public class LambchopCommand : ICommand
         // game is rigged, manipulate tile placement
         int fairDeathTile = Money.GetRandomNumber(gambler,-1, FIELD_LENGTH, incrementMaxParam:false);
         fairDeathTile = fairDeathTile == -1 ? FIELD_LENGTH + 1 : fairDeathTile; // shit hack, -1 means no death tile, change it to FIELD_LENGTH + 1 to compensate for next check.
-        bool wouldSucceedFairly = fairDeathTile > targetTile;
+        bool wouldSucceedFairly = fairDeathTile >= targetTile;
         fairDeathTile = fairDeathTile == FIELD_LENGTH + 1 ? -1 : fairDeathTile;
         if (wouldSucceedFairly)
         {
@@ -370,13 +368,11 @@ public class LambchopCommand : ICommand
                 if (cruelnessLevel < _houseEdge * 2)
                 {
                     // extra rigged fail, choose tile just before target tile
-                    return targetTile > 1 ? targetTile - 1 : 1;
+                    return targetTile - 1;
                 }
-                else
-                {
-                    // rigging failed, normal tile return
-                    return Money.GetRandomNumber(gambler,-1, targetTile, incrementMaxParam:false);
-                }
+
+                // rigging failed, choose a losing tile in [0, targetTile)
+                return Money.GetRandomNumber(gambler, 0, targetTile, incrementMaxParam: false);
 
             }
             return fairDeathTile;

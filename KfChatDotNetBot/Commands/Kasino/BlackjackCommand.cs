@@ -102,7 +102,7 @@ public class BlackjackCommand : ICommand
         if (gambler == null)
             throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
 
-        if (wager == 0)
+        if (wager <= 0)
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you have to wager more than {await wager.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
@@ -482,7 +482,7 @@ public class BlackjackCommand : ICommand
         if (!allHandsBusted)
         {
             var dealerValue = BlackjackHelper.CalculateHandValue(gameState.DealerHand);
-            while (dealerValue < 17)
+            while (dealerValue < 17 || (dealerValue == 17 && BlackjackHelper.IsSoftHand(gameState.DealerHand)))
             {
                 if (gameState.Deck.Count == 0)
                 {

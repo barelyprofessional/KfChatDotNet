@@ -76,6 +76,18 @@ public class KrashBetCommand : ICommand
             multi = Convert.ToDecimal(multiGroup.Value, CultureInfo.InvariantCulture);
         }
         wager = Convert.ToDecimal(amountGroup.Value, CultureInfo.InvariantCulture);
+        if (wager <= 0)
+        {
+            await botInstance.SendChatMessageAsync(
+                $"{user.FormatUsername()}, your wager must be greater than zero.", autoDeleteAfter: TimeSpan.FromSeconds(5));
+            return;
+        }
+        if (multi != -1 && (multi < 1.01m || multi > 25000m))
+        {
+            await botInstance.SendChatMessageAsync(
+                $"{user.FormatUsername()}, your target multiplier must be between 1.01 and 25000.", autoDeleteAfter: TimeSpan.FromSeconds(5));
+            return;
+        }
         //decimal wagerLimit = 10;
         if (wager > gambler.Balance)
         {
