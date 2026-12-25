@@ -349,6 +349,13 @@ public class KasinoMines
         }
         var net = payout - game.Wager;
         var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
+        //---------------------------------------------------------------------------------------
+        if (_kfChatBot.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+            await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+        }
+        //---------------------------------------------------------------------------------------
 
         //edit the message with the board to show all the mine locations if you won 💣💎⬜
         string str = "";
@@ -519,6 +526,13 @@ public class KasinoMines
                 game.BetsPlaced.Add(coord);
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
+                //---------------------------------------------------------------------------------------
+                if (_kfChatBot.BotServices.KasinoShop != null)
+                {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                }
+                //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
                 _ = game.Explode((coord.r, coord.c), msg);
                 await _kfChatBot.SendChatMessageAsync(
@@ -533,6 +547,13 @@ public class KasinoMines
                 game.BetsPlaced.Add(coord);
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
+                //---------------------------------------------------------------------------------------
+                if (_kfChatBot.BotServices.KasinoShop != null)
+                {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                }
+                //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());   
                 await game.RigBoard(coord);
                 await Task.Delay(75);

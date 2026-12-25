@@ -280,10 +280,26 @@ public enum TransactionSourceEventType
     ///A form of juicer where the value is split among a number of participants
     /// </summary>
     Rain,
+    ///<summary>
+    ///Money moved from the users kasino shop balance to the users kasino balance
+    /// </summary>
     Deposit,
+    ///<summary>
+    ///Money moved from the users kasino balance to the users kasino shop balance
+    /// </summary>
     Withdraw,
+    ///<summary>
+    ///Wager locked money given by the kasino in addition to other bonuses
+    /// </summary>
     Sponsorship,
-    Loan
+    ///<summary>
+    ///Money loaned and repaid between users
+    /// </summary>
+    Loan,
+    ///<summary>
+    ///Money spent and gained on kasino shop investments
+    /// </summary>
+    Investment
 }
 
 public enum WagerGame

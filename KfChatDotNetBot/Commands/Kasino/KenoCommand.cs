@@ -18,7 +18,7 @@ public class KenoCommand : ICommand
         new Regex(@"^keno (?<difficulty>classic|low|medium|high) (?<amount>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase),
         new Regex(@"^keno (?<amount>\d+(?:\.\d+)?) (?<numbers>\d+)$", RegexOptions.IgnoreCase),
         new Regex(@"^keno (?<amount>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase),
-        new Regex("^keno")
+        new Regex("^keno$")
     ];
     public string? HelpText => "!keno [bet amount] [numbers to pick(optional, default 10)]";
     public UserRight RequiredRight => UserRight.Loser;
