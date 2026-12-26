@@ -121,10 +121,7 @@ public class KasinoRain : IDisposable
                 if (_kfChatBot.BotServices.KasinoShop != null)
                 {
                     await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
-                    await using var db = new ApplicationDbContext();
-                    var creatorGambler = await db.Gamblers.FirstOrDefaultAsync(x => x.Id == creator.Id, _ct);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessJuicerOrRainTracking(creatorGambler!, gambler,
-                        payout);
+                    await _kfChatBot.BotServices.KasinoShop.ProcessJuicerOrRainTracking(creator, gambler, payout);
                 }
                 //-----------------------------------------------------------------------------------------
             }
