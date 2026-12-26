@@ -171,8 +171,8 @@ public class PlinkoCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
-        
-        var vacuum = Math.Clamp(BaseVacuum + (1.0 - (double)HOUSE_EDGE), 0.0, 0.5);
+
+        var vacuum = PullFor((double)HOUSE_EDGE);
         List<PlinkoBall> ballsNotInPlay = new List<PlinkoBall>();
         List<PlinkoBall> ballsInPlay = new List<PlinkoBall>();
         for (int i = 0; i < numberOfBalls; i++)
@@ -331,6 +331,33 @@ public class PlinkoCommand : ICommand
             POSITION.row++;
         }
     }
-
-    
+    //claude--
+    private static double PlinkoRtp(double pull)
+    {
+        var chance = new double[17];
+        chance[8] = 1;
+        for (int row = 0; row < 7; row++)
+        {
+            var next = new double[17];
+            for (int c = 1; c < 16; c++)
+            {
+                double right = c < 8 ? 0.5 + pull : c > 8 ? 0.5 - pull : 0.5;
+                next[c + 1] += chance[c] * right;
+                next[c - 1] += chance[c] * (1 - right);
+            }
+            chance = next;
+        }
+        return 69 * (chance[1] + chance[15]) + 42.069 * (chance[3] + chance[13])
+                                             + 9 * (chance[5] + chance[11]) + 0.1 * (chance[7] + chance[9]);
+    }
+    private static double PullFor(double rtp)
+    {
+        double lo = 0, hi = 0.5;
+        for (int i = 0; i < 40; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if (PlinkoRtp(mid) > rtp) lo = mid; else hi = mid;
+        }
+        return lo;
+    }
 }
