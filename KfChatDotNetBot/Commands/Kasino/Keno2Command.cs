@@ -9,6 +9,7 @@ using KfChatDotNetBot.Settings;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
+[KasinoCommand][WagerCommand]
 public class Keno2Command : ICommand
 {
     public List<Regex> Patterns => [
@@ -26,6 +27,7 @@ public class Keno2Command : ICommand
         Window = TimeSpan.FromSeconds(10)
     };
 
+    private CancellationToken _ct;
     private const decimal BaseEv = 0.98m;
     private decimal HOUSE_EDGE = BaseEv;
     private const double MinDiff = 1e-9;
@@ -42,6 +44,7 @@ public class Keno2Command : ICommand
         GroupCollection arguments,
         CancellationToken ctx)
     {
+        _ct = ctx;
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KasinoGameDisabledMessageCleanupDelay, BuiltIn.Keys.KasinoKenoCleanupDelay,
             BuiltIn.Keys.KasinoKenoFrameDelay, BuiltIn.Keys.KasinoKeno2Enabled, BuiltIn.Keys.KasinoKeno2Size,
@@ -157,19 +160,31 @@ public class Keno2Command : ICommand
         int frame = 0;
         //first frame is board with only your picks
         var msg = await botInstance.SendChatMessageAsync(GetKenoBoard((playerPicks, casinoPicks), frame) + user.FormatUsername());
+        var sent = await botInstance.WaitForChatMessageAsync(msg, patience: TimeSpan.FromSeconds(30), ct: _ct);
+        
+        if (!sent || msg.ChatMessageUuid == null)
+        {
+            throw new Exception($"_kenoTable chat message ID never got populated. Tracker status is: {msg?.Status}");
+        }
 
-
+        string lastframe = "";
         //next frames add casino picks one by one
         for (frame = 0; frame < 10; frame++)
         {
             _ = botInstance.KfClient.EditMessageAsync(msg.ChatMessageUuid, GetKenoBoard((playerPicks, casinoPicks), frame) + user.FormatUsername());
+            await Task.Delay(TimeSpan.FromSeconds(0.2));
+            if (frame == 9)
+            {
+                //save the final frame
+                lastframe = GetKenoBoard((playerPicks, casinoPicks), frame) + user.FormatUsername();
+            }
         }
         //now game is displaying final frame
-        
+        await botInstance.KfClient.EditMessageAsync(msg.ChatMessageUuid, lastframe);
         var red = settings[BuiltIn.Keys.KiwiFarmsRedColor].Value;
         var green = settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value;
         var net = wager * (decimal)payoutMulti - wager;
-        var newBalance = await Money.NewWagerAsync(gambler.Id, wager, net, WagerGame.Keno, ct: ctx);
+        var newBalance = await Money.NewWagerAsync(gambler.Id, wager, net, WagerGame.Keno2, ct: ctx);
         string outcome;
         if (payoutMulti == 0)
             outcome = $"[color={red}]lost {await wager.FormatKasinoCurrencyAsync()}[/color]";
@@ -185,7 +200,7 @@ public class Keno2Command : ICommand
         if (botInstance.BotServices.KasinoShop != null)
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Keno, wager, net, newBalance);
+            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Keno2, wager, net, newBalance);
         }
     }
 
