@@ -311,6 +311,7 @@ public enum WagerGame
     [Description("Lambchop")]
     LambChop,
     Keno,
+    Keno2,
     [Description("Coinflip")]
     CoinFlip,
     /// <summary>
