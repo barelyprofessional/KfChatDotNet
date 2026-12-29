@@ -103,13 +103,13 @@ public class Keno2Command : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
-        
+        //Kasino Shop Stuff
         if (botInstance.BotServices.KasinoShop != null)
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].HouseEdgeModifier;
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
         }
-
+        HOUSE_EDGE = Math.Max(HOUSE_EDGE, 0.001m);
         var payouts = KenoPayouts.GetRow(difficulty, picks);
         var odds = KenoPayouts.GetOdds(picks);
         KenoSkew skew = new KenoSkew(payouts, odds);
