@@ -446,13 +446,6 @@ public class KasinoMines
 
     public async Task<bool> Bet(GamblerDbModel gambler, List<(int r, int c)> coords, SentMessageTrackerModel msg, bool cashOut, bool calledFromBet = false)
     {
-        //KasinoShop stuff -------------------------------------------------------------------------
-        if (_kfChatBot.BotServices.KasinoShop != null)
-        {
-            await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
-            HOUSE_EDGE += _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].HouseEdgeModifier;
-        }
-        //------------------------------------------------------------------------------------------
         int gamblerId = gambler.Id;
         await GetSavedGames(gamblerId);
         var game = ActiveGames[gamblerId];
@@ -461,7 +454,13 @@ public class KasinoMines
         {
             await game.ResetMessage(msg);
         }
-
+        //KasinoShop stuff -------------------------------------------------------------------------
+        if (_kfChatBot.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
+            HOUSE_EDGE += _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].GetHouseEdgeModifier(game.Wager);
+        }
+        //------------------------------------------------------------------------------------------
         List<(int r, int c)> bets = new();
         if (!calledFromBet)
         {
