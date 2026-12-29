@@ -133,13 +133,6 @@ public class PlinkoCommand : ICommand
         if (gambler == null)
             throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
         
-        //KasinoShop stuff -------------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
-        {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].HouseEdgeModifier;
-        }
-        //------------------------------------------------------------------------------------------
         
         int numberOfBalls = 0;
         if (!arguments.TryGetValue("number", out var number))
@@ -171,7 +164,13 @@ public class PlinkoCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
-
+        //KasinoShop stuff -------------------------------------------------------------------------
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager * numberOfBalls);
+        }
+        //------------------------------------------------------------------------------------------
         var vacuum = PullFor((double)HOUSE_EDGE);
         List<PlinkoBall> ballsNotInPlay = new List<PlinkoBall>();
         List<PlinkoBall> ballsInPlay = new List<PlinkoBall>();
