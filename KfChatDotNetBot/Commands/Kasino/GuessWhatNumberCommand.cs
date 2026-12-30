@@ -21,6 +21,7 @@ public class GuessWhatNumberCommand : ICommand
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
 
+    private decimal HOUSE_EDGE = 0.98m;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -79,8 +80,21 @@ public class GuessWhatNumberCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
+        
+        //KasinoShop stuff
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
 
-        var answer = Money.GetRandomNumber(gambler, 1, 10);
+        //decide if they win first, then think of a number that matches. a win gives back 9.8x, so 0.98 is the normal 1 in 10
+        int answer = guess;
+        if (Money.GetRandomDouble(gambler) >= (double)HOUSE_EDGE / 9.8)
+        {
+            answer = Money.GetRandomNumber(gambler, 1, 9);
+            if (answer >= guess) answer++; //skip over their guess so all 9 wrong numbers are equally likely
+        }
         decimal newBalance;
         var colors =
             await SettingsProvider.GetMultipleValuesAsync([
