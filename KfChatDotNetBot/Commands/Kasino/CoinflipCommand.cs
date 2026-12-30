@@ -26,7 +26,7 @@ public class CoinflipCommand : ICommand
         Window = TimeSpan.FromSeconds(15)
     };
 
-    private static double _houseEdge = 0.015; // house edge hack?
+    private double _houseEdge = 0.98; 
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -89,6 +89,13 @@ public class CoinflipCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
+        //KasinoShop stuff
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            _houseEdge += (double) botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
+        
         var rolled = Money.GetRandomDouble(gambler);
         var colors =
             await SettingsProvider.GetMultipleValuesAsync([
@@ -97,7 +104,7 @@ public class CoinflipCommand : ICommand
 
 
         decimal newBalance;
-        if (rolled > 0.5 + _houseEdge)
+        if (rolled > 0.5 + (1 -_houseEdge))
         {
             // won
             var coinflipAnimation = GetCoinFlipAnimationUrl(choiceStr);
