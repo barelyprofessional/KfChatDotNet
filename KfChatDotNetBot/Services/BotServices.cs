@@ -157,7 +157,9 @@ public class BotServices
             return;
         }
         _logger.Debug("Building the kasino shop");
-        KasinoShop = new KasinoShop(_chatBot);
+        var shop = new KasinoShop(_chatBot, _cancellationToken);
+        await shop.InitializeAsync(_cancellationToken);
+        KasinoShop = shop;
     }
     
     private async Task BuildShuffle()

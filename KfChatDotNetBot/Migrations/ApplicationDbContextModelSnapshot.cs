@@ -15,7 +15,7 @@ namespace KfChatDotNetBot.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.9");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.ChipsggBetDbModel", b =>
                 {
@@ -248,6 +248,219 @@ namespace KfChatDotNetBot.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("Juicers");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetDbModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("Acquired")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AcquiredUnixEpochSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("AssetSubType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AssetType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("CurrentValue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Extra")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("OriginalValue")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ProfileId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<ulong>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId");
+
+                    b.ToTable("KasinoShopAssets");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetInvestmentDbModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AssetId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Extra")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("InForeclosure")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("InterestRangeMax")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("InterestRangeMin")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("InvestmentSubType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("InvestmentType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset>("LastInterestCalculation")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastTaxDayCalculated")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("TaxesOwed")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetId")
+                        .IsUnique();
+
+                    b.ToTable("KasinoShopInvestments");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetValueChangeDbModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("AssetId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("Time")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("TimeUnixEpochSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("ValueChangeEffect")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("ValueChangePercent")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetId");
+
+                    b.ToTable("KasinoShopAssetValueChanges");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("KryptoBalance")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LastGamblerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<ulong>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("KasinoShopProfiles");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileLoanDbModel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("BorrowerGamblerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("BorrowerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedUnixEpochSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("DueAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("DueAtUnixEpochSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("InterestRate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastPaymentAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("LenderGamblerId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("LenderId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("OriginalPayoutAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("PayoutAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("RepaidAmount")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("State")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BorrowerId");
+
+                    b.HasIndex("LenderId");
+
+                    b.ToTable("KasinoShopLoans");
                 });
 
             modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.MomDbModel", b =>
@@ -601,6 +814,213 @@ namespace KfChatDotNetBot.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetDbModel", b =>
+                {
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", "Profile")
+                        .WithMany("Assets")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetInvestmentDbModel", b =>
+                {
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetDbModel", "Asset")
+                        .WithOne("Investment")
+                        .HasForeignKey("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetInvestmentDbModel", "AssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Asset");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetValueChangeDbModel", b =>
+                {
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetDbModel", "Asset")
+                        .WithMany("ValueChangeReports")
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Asset");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", b =>
+                {
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.UserDbModel", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.OwnsOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileStateDataModel", "StateData", b1 =>
+                        {
+                            b1.Property<int>("KasinoShopProfileDbModelId");
+
+                            b1.Property<DateTimeOffset?>("CrackBuffEnds");
+
+                            b1.Property<int>("CrackCounter");
+
+                            b1.Property<int>("CrackHighDoses");
+
+                            b1.Property<int?>("EquippedSkinAssetId");
+
+                            b1.Property<int>("FloorNugs");
+
+                            b1.Property<decimal>("HouseEdgeModifier");
+
+                            b1.Property<decimal>("KreditScore");
+
+                            b1.Property<DateTimeOffset?>("LastBadPress");
+
+                            b1.Property<DateTimeOffset?>("LastPsychosisAnnounced");
+
+                            b1.Property<DateTimeOffset?>("LastSkinSwap");
+
+                            b1.Property<DateTimeOffset?>("LastSmokedCrack");
+
+                            b1.Property<DateTimeOffset?>("LastSponsorBonus");
+
+                            b1.Property<DateTimeOffset?>("LoanableUntil");
+
+                            b1.Property<bool>("PsychosisBaited");
+
+                            b1.Property<int>("PsychosisFlips");
+
+                            b1.Property<bool>("PsychosisHigh");
+
+                            b1.Property<decimal>("PsychosisPatience");
+
+                            b1.Property<DateTimeOffset?>("PsychosisSince");
+
+                            b1.Property<int>("PsychosisStreakLeft");
+
+                            b1.Property<int>("PsychosisTinyBets");
+
+                            b1.Property<decimal>("PsychosisUsualBet");
+
+                            b1.Property<DateTimeOffset?>("RehabStarted");
+
+                            b1.Property<DateTimeOffset?>("RehabUntil");
+
+                            b1.Property<int>("SavedTolerance");
+
+                            b1.Property<DateTimeOffset?>("ShoeMarketOpened");
+
+                            b1.Property<decimal?>("SponsorWagerAmount");
+
+                            b1.Property<decimal?>("SponsorWagerRequirement");
+
+                            b1.Property<decimal>("SponsorXp");
+
+                            b1.Property<decimal>("SponsorXpLost");
+
+                            b1.Property<DateTimeOffset?>("WeedBuffEnds");
+
+                            b1.HasKey("KasinoShopProfileDbModelId");
+
+                            b1.ToTable("KasinoShopProfiles");
+
+                            b1
+                                .ToJson("StateData")
+                                .HasColumnType("TEXT");
+
+                            b1.WithOwner()
+                                .HasForeignKey("KasinoShopProfileDbModelId");
+
+                            b1.OwnsOne("KfChatDotNetBot.Models.DbModels.KasinoShopStatTrackerModel", "StatTracker", b2 =>
+                                {
+                                    b2.Property<int>("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+
+                                    b2.Property<decimal>("TotalDeposited");
+
+                                    b2.Property<decimal>("TotalLossback");
+
+                                    b2.Property<decimal>("TotalWithdrawn");
+
+                                    b2.HasKey("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+
+                                    b2.ToTable("KasinoShopProfiles");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+
+                                    b2.OwnsMany("KfChatDotNetBot.Models.DbModels.KasinoShopGameWagerStatModel", "GameStats", b3 =>
+                                        {
+                                            b3.Property<int>("KasinoShopStatTrackerModelKasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAddOrUpdate();
+
+                                            b3.Property<int>("Game");
+
+                                            b3.Property<decimal>("NetProfit");
+
+                                            b3.Property<decimal>("TotalWagered");
+
+                                            b3.HasKey("KasinoShopStatTrackerModelKasinoShopProfileStateDataModelKasinoShopProfileDbModelId", "__synthesizedOrdinal");
+
+                                            b3.ToTable("KasinoShopProfiles");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("KasinoShopStatTrackerModelKasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+                                        });
+
+                                    b2.Navigation("GameStats");
+                                });
+
+                            b1.OwnsMany("KfChatDotNetBot.Models.ShoeOfferModel", "ShoeMarketOffers", b2 =>
+                                {
+                                    b2.Property<int>("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAddOrUpdate();
+
+                                    b2.Property<int>("Brand");
+
+                                    b2.Property<decimal>("Price");
+
+                                    b2.HasKey("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("KasinoShopProfiles");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("KasinoShopProfileStateDataModelKasinoShopProfileDbModelId");
+                                });
+
+                            b1.Navigation("ShoeMarketOffers");
+
+                            b1.Navigation("StatTracker")
+                                .IsRequired();
+                        });
+
+                    b.Navigation("StateData")
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileLoanDbModel", b =>
+                {
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", "Borrower")
+                        .WithMany("LoansTaken")
+                        .HasForeignKey("BorrowerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", "Lender")
+                        .WithMany("LoansOwed")
+                        .HasForeignKey("LenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Borrower");
+
+                    b.Navigation("Lender");
+                });
+
             modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.MomDbModel", b =>
                 {
                     b.HasOne("KfChatDotNetBot.Models.DbModels.UserDbModel", "User")
@@ -658,6 +1078,22 @@ namespace KfChatDotNetBot.Migrations
                         .IsRequired();
 
                     b.Navigation("Gambler");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileAssetDbModel", b =>
+                {
+                    b.Navigation("Investment");
+
+                    b.Navigation("ValueChangeReports");
+                });
+
+            modelBuilder.Entity("KfChatDotNetBot.Models.DbModels.KasinoShopProfileDbModel", b =>
+                {
+                    b.Navigation("Assets");
+
+                    b.Navigation("LoansOwed");
+
+                    b.Navigation("LoansTaken");
                 });
 #pragma warning restore 612, 618
         }
