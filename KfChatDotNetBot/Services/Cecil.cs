@@ -229,17 +229,17 @@ public class KenoSkew : Skew
         for (int i = 0; i < payouts.Length; i++)
         {
             naturalEv += payouts[i] * odds[i];
-            if (payouts[i] > floor) winMass += odds[i];
+            if (payouts[i] > fl) winMass += odds[i];
         }
         // Every outcome above the lowest payout gets scaled by the same factor and the lowest payout
         // absorbs the difference. Clamped as probabilities can't go below 0 or above 1.
-        var scale = naturalEv > floor ? (TargetEv - floor) / (naturalEv - floor) : 0;
+        var scale = naturalEv > fl ? (TargetEv - fl) / (naturalEv - fl) : 0;
         scale = winMass > 0 ? Math.Clamp(scale, 0, 1 / winMass) : 0;
 
         var floorMass = 1 - winMass;
         for (var i = 0; i < payouts.Length; i++)
         {
-            calibrated[i] = payouts[i] > floor
+            calibrated[i] = payouts[i] > fl
                 ? odds[i] * scale
                 : floorMass > 0 ? odds[i] / floorMass * (1 - winMass * scale) : 0;
         }
