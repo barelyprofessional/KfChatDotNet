@@ -349,6 +349,13 @@ public class KasinoMines
         }
         var net = payout - game.Wager;
         var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
+        //---------------------------------------------------------------------------------------
+        if (_kfChatBot.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+            await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+        }
+        //---------------------------------------------------------------------------------------
 
         //edit the message with the board to show all the mine locations if you won 💣💎⬜
         string str = "";
@@ -439,13 +446,6 @@ public class KasinoMines
 
     public async Task<bool> Bet(GamblerDbModel gambler, List<(int r, int c)> coords, SentMessageTrackerModel msg, bool cashOut, bool calledFromBet = false)
     {
-        //KasinoShop stuff -------------------------------------------------------------------------
-        if (_kfChatBot.BotServices.KasinoShop != null)
-        {
-            await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
-            HOUSE_EDGE += _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].HouseEdgeModifier;
-        }
-        //------------------------------------------------------------------------------------------
         int gamblerId = gambler.Id;
         await GetSavedGames(gamblerId);
         var game = ActiveGames[gamblerId];
@@ -454,7 +454,13 @@ public class KasinoMines
         {
             await game.ResetMessage(msg);
         }
-
+        //KasinoShop stuff -------------------------------------------------------------------------
+        if (_kfChatBot.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
+            HOUSE_EDGE += _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].GetHouseEdgeModifier(game.Wager);
+        }
+        //------------------------------------------------------------------------------------------
         List<(int r, int c)> bets = new();
         if (!calledFromBet)
         {
@@ -519,6 +525,13 @@ public class KasinoMines
                 game.BetsPlaced.Add(coord);
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
+                //---------------------------------------------------------------------------------------
+                if (_kfChatBot.BotServices.KasinoShop != null)
+                {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                }
+                //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
                 _ = game.Explode((coord.r, coord.c), msg);
                 await _kfChatBot.SendChatMessageAsync(
@@ -533,6 +546,13 @@ public class KasinoMines
                 game.BetsPlaced.Add(coord);
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
+                //---------------------------------------------------------------------------------------
+                if (_kfChatBot.BotServices.KasinoShop != null)
+                {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
+                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                }
+                //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());   
                 await game.RigBoard(coord);
                 await Task.Delay(75);

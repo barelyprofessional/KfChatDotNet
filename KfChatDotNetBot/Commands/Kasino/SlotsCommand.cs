@@ -103,7 +103,7 @@ public class SlotsCommand : ICommand
         if (botInstance.BotServices.KasinoShop != null)
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].HouseEdgeModifier;
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager*spins);
         }
         //------------------------------------------------------------------------------------------
         char rigged = '0';

@@ -26,7 +26,7 @@ public class CoinflipCommand : ICommand
         Window = TimeSpan.FromSeconds(15)
     };
 
-    private static double _houseEdge = 0.015; // house edge hack?
+    private double _houseEdge = 0.98; 
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -89,6 +89,13 @@ public class CoinflipCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
+        //KasinoShop stuff
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            _houseEdge += (double) botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
+        
         var rolled = Money.GetRandomDouble(gambler);
         var colors =
             await SettingsProvider.GetMultipleValuesAsync([
@@ -97,7 +104,7 @@ public class CoinflipCommand : ICommand
 
 
         decimal newBalance;
-        if (rolled > 0.5 + _houseEdge)
+        if (rolled > 1-_houseEdge/2)
         {
             // won
             var coinflipAnimation = GetCoinFlipAnimationUrl(choiceStr);
@@ -110,6 +117,13 @@ public class CoinflipCommand : ICommand
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON![/COLOR][/B] " +
                 $"You won {await effect.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.CoinFlip, wager, wager, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
             return;
         }
 
@@ -124,6 +138,13 @@ public class CoinflipCommand : ICommand
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST![/COLOR][/B] " +
             $"Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+        //Kasino Shop stuff----------------------------------------------------------------------
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.CoinFlip, wager, -wager, newBalance);
+        }
+        //---------------------------------------------------------------------------------------
     }
 
     private static string GetCoinFlipAnimationUrl(string choiceStr, bool isJacky = false)

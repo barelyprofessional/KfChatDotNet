@@ -176,13 +176,26 @@ public class WheelCommand : ICommand
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, wheelPayout, WagerGame.Wheel, ct: ctx);
             wheelResultMessage = $"{user.FormatUsername()}, you spun a {multi}x and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON[/COLOR][/B]" +
                                  $" your balance is {await newBalance.FormatKasinoCurrencyAsync()}";
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Wheel, wager, wheelPayout, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
         else
         {
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, -wager, WagerGame.Wheel, ct: ctx);
             wheelResultMessage = $"{user.FormatUsername()}, you spun a {multi}x and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST[/COLOR][/B]" +
                                  $", better luck next time. Your balance is  {await newBalance.FormatKasinoCurrencyAsync()}";
-            
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Wheel, wager, -wager, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
         await botInstance.SendChatMessageAsync(wheelResultMessage, autoDeleteAfter: cleanupDelay);
     }

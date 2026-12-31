@@ -29,7 +29,7 @@ public class LambchopCommand : ICommand
         MaxInvocations = 3,
         Window = TimeSpan.FromSeconds(15)
     };
-    private static double _houseEdge = 0.015; // house edge hack?
+    private decimal _houseEdge = 0.98m;
     
     // game assets
     private const string HAIRSPACE = " ";
@@ -127,9 +127,14 @@ public class LambchopCommand : ICommand
         tiles.AddRange(Enumerable.Repeat(PURPLE_TILE, FIELD_LENGTH / 2));
         List<string> hazards = Enumerable.Repeat(FORREST_TILE, FIELD_LENGTH / 2).ToList();
         hazards.AddRange(Enumerable.Repeat(DESERT_TILE, FIELD_LENGTH / 2));
-        
+        //KasinoShop stuff
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            _houseEdge += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
         // calculate death tile, death tile = -1 means no death tile
-        int deathTile = CalculateDeathTile(targetTile, gambler);
+        int deathTile = CalculateDeathTile(targetTile, gambler, _houseEdge);
         bool win;
         int steps;
         if (deathTile == -1) // no death tile on field
@@ -293,13 +298,26 @@ public class LambchopCommand : ICommand
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, lambchopPayout, WagerGame.LambChop, ct: ctx);
             lambchopResultMessage = $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON[/COLOR][/B]" +
                                     $" | Multi {multi} | Balance {await newBalance.FormatKasinoCurrencyAsync()}";
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.LambChop, wager, lambchopPayout, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
         else
         {
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, -wager, WagerGame.LambChop, ct: ctx);
             lambchopResultMessage = $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST[/COLOR][/B]" +
                                     $", better luck next time | Balance {await newBalance.FormatKasinoCurrencyAsync()}";
-            
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.LambChop, wager, -wager, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
         await botInstance.SendChatMessageAsync(lambchopResultMessage, autoDeleteAfter: cleanupDelay);
         return;
@@ -312,9 +330,24 @@ public class LambchopCommand : ICommand
             await Task.Delay(TimeSpan.FromMilliseconds(FRAME_DELAY), ctx);
         }
     }
-
+    //claude, left the old one in just in case
+    // decides if they win first, then puts the death tile somewhere that matches. returns -1 if there's no death tile on the field
+    private static int CalculateDeathTile(int targetTile, GamblerDbModel gambler, decimal houseEdge)
+    {
+        // a win gives back wager * multi, so dividing by the multi makes the average return equal the house edge
+        var winChance = houseEdge / LambchopPayoutMultiplier(targetTile);
+        if (Money.GetRandomDouble(gambler) < (double)winChance)
+        {
+            // win, the death tile is somewhere past their target or not there at all
+            int safeTile = Money.GetRandomNumber(gambler, targetTile, FIELD_LENGTH);
+            return safeTile == FIELD_LENGTH ? -1 : safeTile;
+        }
+        // lose, the harder it's rigged against them the more likely they die right on their target
+        if (Money.GetRandomDouble(gambler) < (double)(1 - houseEdge)) return targetTile - 1;
+        return Money.GetRandomNumber(gambler, 0, targetTile, incrementMaxParam: false);
+    }
     // return -1 if player can proceed trough entire field
-    private static int CalculateDeathTile(int targetTile, GamblerDbModel gambler)
+    /*private static int CalculateDeathTile(int targetTile, GamblerDbModel gambler)
     {
         // CHECK: does player want to move all tiles?
         if (targetTile == FIELD_LENGTH)
@@ -390,7 +423,7 @@ public class LambchopCommand : ICommand
             }
             return fairDeathTile;
         }
-    }
+    }*/
 
     private static string ConvertLambchopFieldToString(List<string> tiles, List<string> hazards, bool first)
     {

@@ -88,10 +88,10 @@ public class LimboCommand : ICommand
         if (botInstance.BotServices.KasinoShop != null)
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].HouseEdgeModifier;
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
         }
         //------------------------------------------------------------------------------------------
-
+        HOUSE_EDGE = Math.Max(HOUSE_EDGE, 0.001m);
         if (!arguments.TryGetValue("number", out var number))
         {
             limboNumber = 2;
@@ -99,10 +99,10 @@ public class LimboCommand : ICommand
         }
         else limboNumber = Convert.ToDecimal(number.Value, CultureInfo.InvariantCulture);
 
-        if (limboNumber <= 1)
+        if (limboNumber < 1.1m)
         {
             //cancel the game if user does not choose a correct number
-            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must choose a number greater than 1", autoDeleteAfter: cleanupDelay);
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you must choose a number that is at least 1.1", autoDeleteAfter: cleanupDelay);
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
@@ -155,12 +155,12 @@ public class LimboCommand : ICommand
         var skew = 1.0 / (double)(multi);
         var gamma = Math.Log(0.5) / Math.Log(skew);
         var r = random.NextDouble();
-        var rP = 1 - Math.Pow(1 - r, gamma);
+        var rP = 1 - Math.Pow(Math.Min(1, (1 - r) / (double)HOUSE_EDGE), gamma);
         var lnMin = Math.Log(minValue);
         var lnMax = Math.Log(maxValue);
         var exponent = lnMin + rP * (lnMax - lnMin);
         var result = new decimal[2];
-        result[0] = (decimal)Math.Exp(exponent) * HOUSE_EDGE;
+        result[0] = (decimal)Math.Exp(exponent);
         result[1] = GetScaledNumber(lnMin, lnMax, exponent, result[0], multi);
         return result;
     }

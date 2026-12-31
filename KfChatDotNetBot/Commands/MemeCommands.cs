@@ -305,7 +305,7 @@ public class AlmanacCommand : ICommand
 public class JuiceSportsCommand : ICommand
 {
     public List<Regex> Patterns => [
-        new Regex("^juicesports", RegexOptions.IgnoreCase)
+        new Regex("^juicesport", RegexOptions.IgnoreCase)
     ];
     public string? HelpText => "Juicesports LFG!";
     public UserRight RequiredRight => UserRight.Loser;

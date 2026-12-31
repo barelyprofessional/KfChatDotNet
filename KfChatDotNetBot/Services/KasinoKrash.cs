@@ -2,6 +2,7 @@ using System.Text.Json;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Settings;
+using KfChatDotNetBot.Commands.Kasino;
 using NLog;
 using StackExchange.Redis;
 using RandN;
@@ -123,6 +124,7 @@ public class KasinoKrash : IDisposable
             $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi:N2}x!", autoDeleteAfter: TimeSpan.FromSeconds(10));
         if (_kfChatBot.BotServices.KasinoShop != null)
         {
+            await GlobalShopFunctions.CheckProfile(_kfChatBot, krashBet.Gambler.User, krashBet.Gambler);
             await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(krashBet.Gambler, WagerGame.Krash, krashBet.Wager,
                 payout, newBalance);
         }
@@ -260,6 +262,7 @@ public class KasinoKrash : IDisposable
                     $"{bet.Gambler.User.FormatUsername()}, you [color={green}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 if (_kfChatBot.BotServices.KasinoShop != null)
                 {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, bet.Gambler.User, bet.Gambler);
                     await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
                         payout, newBalance);
                 }
@@ -272,6 +275,7 @@ public class KasinoKrash : IDisposable
                     $"{bet.Gambler.User.FormatUsername()}, you [color={red}][b]lost[/b][/color] {await bet.Wager.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 if (_kfChatBot.BotServices.KasinoShop != null)
                 {
+                    await GlobalShopFunctions.CheckProfile(_kfChatBot, bet.Gambler.User, bet.Gambler);
                     await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
                         -bet.Wager, newBalance);
                 }

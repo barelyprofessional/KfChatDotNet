@@ -21,6 +21,7 @@ public class GuessWhatNumberCommand : ICommand
     public TimeSpan Timeout => TimeSpan.FromSeconds(10);
     public RateLimitOptionsModel? RateLimitOptions => null;
 
+    private decimal HOUSE_EDGE = 0.98m;
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
@@ -79,8 +80,21 @@ public class GuessWhatNumberCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
+        
+        //KasinoShop stuff
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
 
-        var answer = Money.GetRandomNumber(gambler, 1, 10);
+        //decide if they win first, then think of a number that matches. a win gives back 9.8x, so 0.98 is the normal 1 in 10
+        int answer = guess;
+        if (Money.GetRandomDouble(gambler) >= (double)HOUSE_EDGE / 9.8)
+        {
+            answer = Money.GetRandomNumber(gambler, 1, 9);
+            if (answer >= guess) answer++; //skip over their guess so all 9 wrong numbers are equally likely
+        }
         decimal newBalance;
         var colors =
             await SettingsProvider.GetMultipleValuesAsync([
@@ -90,6 +104,13 @@ public class GuessWhatNumberCommand : ICommand
         {
             var effect = wager * 8.8m;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, effect, WagerGame.GuessWhatNumber, ct: ctx);
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.GuessWhatNumber, wager, effect, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
             await botInstance.ReplyToUser(message,
                 $"{user.FormatUsername()}, [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]correct![/color] You won {await effect.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             return;
@@ -98,5 +119,12 @@ public class GuessWhatNumberCommand : ICommand
         newBalance = await Money.NewWagerAsync(gambler.Id, wager, -wager, WagerGame.GuessWhatNumber, ct: ctx);
         await botInstance.ReplyToUser(message,
             $"{user.FormatUsername()}, [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]wrong![/color] I was thinking of {answer}. Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+        //Kasino Shop stuff----------------------------------------------------------------------
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.GuessWhatNumber, wager, -wager, newBalance);
+        }
+        //---------------------------------------------------------------------------------------
     }
 }

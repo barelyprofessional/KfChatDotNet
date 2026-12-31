@@ -537,6 +537,8 @@ public static class BuiltIn
         public static string KasinoLambchopEnabled = "Kasino.Lambchop.Enabled";
         [BuiltInSetting("Whether keno is enabled", SettingValueType.Boolean, "true", BooleanRegex)]
         public static string KasinoKenoEnabled = "Kasino.Keno.Enabled";
+        [BuiltInSetting("Whether keno2 is enabled", SettingValueType.Boolean, "true", BooleanRegex)]
+        public static string KasinoKeno2Enabled = "Kasino.Keno2.Enabled";
         [BuiltInSetting("Whether coinflip is enabled", SettingValueType.Boolean, "true", BooleanRegex)]
         public static string KasinoCoinflipEnabled = "Kasino.Coinflip.Enabled";
         [BuiltInSetting("Whether slots is enabled", SettingValueType.Boolean, "true", BooleanRegex)]
@@ -599,6 +601,8 @@ public static class BuiltIn
         public static string DLiveEnabled = "DLive.Enabled";
         [BuiltInSetting("Size (%) of the Keno board", SettingValueType.Text, "70", WholeNumberRegex)]
         public static string KasinoKenoSize = "Kasino.Keno.Size";
+        [BuiltInSetting("Size (%) of the Keno2 board", SettingValueType.Text, "70", WholeNumberRegex)]
+        public static string KasinoKeno2Size = "Kasino.Keno2.Size";
         [BuiltInSetting("Size (%) of the Planes board", SettingValueType.Text, "70", WholeNumberRegex)]
         public static string KasinoPlanesSize = "Kasino.Planes.Size";
         [BuiltInSetting("Size (%) of the Plinko board", SettingValueType.Text, "70", WholeNumberRegex)]

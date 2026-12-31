@@ -26,7 +26,7 @@ public class DiceCommand : ICommand
         Window = TimeSpan.FromSeconds(15)
     };
 
-    private const double HouseEdge = 0.015; // house edge hack?
+    private double HouseEdge = 0.98;
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
@@ -80,22 +80,39 @@ public class DiceCommand : ICommand
             RateLimitService.RemoveMostRecentEntry(user, this);
             return;
         }
-        
+        //Kasino Shop
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            HouseEdge += (double)botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
         var rolled = Money.GetRandomDouble(gambler);
         var colors =
             await SettingsProvider.GetMultipleValuesAsync([
                 BuiltIn.Keys.KiwiFarmsGreenColor, BuiltIn.Keys.KiwiFarmsRedColor
             ]);
         // print dice game slider
-        await botInstance.SendChatMessageAsync($"{ConstructDiceGameOutput(rolled)}", autoDeleteAfter: cleanupDelay);
+        if (rolled < .5 && rolled > 1 - HouseEdge / 2)
+        {
+            //you already would have won, but the number is below 50, so add 50 to make it higher. this is only applicable on rigged rolls
+            rolled += .5;
+        }
+        await botInstance.SendChatMessageAsync($"{ConstructDiceGameOutput(rolled, HouseEdge)}", autoDeleteAfter: cleanupDelay);
         decimal newBalance;
-        if (rolled > 0.5 + HouseEdge)
+        if (rolled > 1 - HouseEdge / 2)
         {
             // you win dice
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, wager, WagerGame.Dice, ct: ctx);
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you rolled a {rolled * 100:N2} and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON![/COLOR][/B] " +
                 $"You won {await wager.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Dice, wager, wager, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
         else
         {
@@ -104,10 +121,17 @@ public class DiceCommand : ICommand
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you rolled a {rolled * 100:N2} and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST![/COLOR][/B] " +
                 $"Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+            //Kasino Shop stuff----------------------------------------------------------------------
+            if (botInstance.BotServices.KasinoShop != null)
+            {
+                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Dice, wager, -wager, newBalance);
+            }
+            //---------------------------------------------------------------------------------------
         }
     }
 
-    private static string ConstructDiceGameOutput(double rolled)
+    private static string ConstructDiceGameOutput(double rolled, double edge)
     {
         // returns two rows as one string
         // row one has dice emoji shifted using spaces by appropriate amount according to rolled
@@ -130,7 +154,7 @@ public class DiceCommand : ICommand
 
         var diceMeter = "";
 
-        if (rolled is > 0.5 and < 0.5 + HouseEdge)
+        if (rolled > 0.5 && rolled <= 1 - edge / 2)
         {
             // rigged dice scenario
             diceMeter += $"[B][COLOR={DICE_METER_LEFT_COLOR}]";

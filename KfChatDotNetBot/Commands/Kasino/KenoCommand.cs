@@ -18,7 +18,7 @@ public class KenoCommand : ICommand
         new Regex(@"^keno (?<difficulty>classic|low|medium|high) (?<amount>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase),
         new Regex(@"^keno (?<amount>\d+(?:\.\d+)?) (?<numbers>\d+)$", RegexOptions.IgnoreCase),
         new Regex(@"^keno (?<amount>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase),
-        new Regex("^keno")
+        new Regex("^keno$")
     ];
     public string? HelpText => "!keno [bet amount] [numbers to pick(optional, default 10)]";
     public UserRight RequiredRight => UserRight.Loser;
@@ -116,7 +116,7 @@ public class KenoCommand : ICommand
         if (botInstance.BotServices.KasinoShop != null)
         {
             await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].HouseEdgeModifier;
+            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
         }
         //------------------------------------------------------------------------------------------
         var payoutMultipliersHigh =
