@@ -113,7 +113,7 @@ public class Keno2Command : ICommand
         var payouts = KenoPayouts.GetRow(difficulty, picks);
         var odds = KenoPayouts.GetOdds(picks);
         KenoSkew skew = new KenoSkew(payouts, odds);
-        if (arguments.TryGetValue("skew", out var skewArg))
+        if (arguments.TryGetValue("skew", out var skewArg) && skewArg.Success)
         {
             var userSkew = Skew.FromToken(skewArg.Value);
             if (userSkew is BetaSkew b)
@@ -136,7 +136,7 @@ public class Keno2Command : ICommand
                 }
             }
 
-            if (userSkew.Weight < MaxDiff || userSkew.Weight < MinDiff)
+            if (userSkew.Weight > MaxDiff || userSkew.Weight < MinDiff)
             {
                 await botInstance.SendChatMessageAsync(
                     $"{user.FormatUsername()}, difficulty must be between {MinDiff} and {MaxDiff}.", autoDeleteAfter: cleanupDelay);
@@ -169,11 +169,11 @@ public class Keno2Command : ICommand
 
         string lastframe = "";
         //next frames add casino picks one by one
-        for (frame = 0; frame < 10; frame++)
+        for (frame = 1; frame <= 10; frame++)
         {
             _ = botInstance.KfClient.EditMessageAsync(msg.ChatMessageUuid, GetKenoBoard((playerPicks, casinoPicks), frame) + user.FormatUsername());
             await Task.Delay(TimeSpan.FromSeconds(0.2));
-            if (frame == 9)
+            if (frame == 10)
             {
                 //save the final frame
                 lastframe = GetKenoBoard((playerPicks, casinoPicks), frame) + user.FormatUsername();
@@ -220,7 +220,7 @@ public class Keno2Command : ICommand
                 if (match) board += MatchRevealDisplay;
                 else if (activeCasinoNumber) board += CasinoNumberDisplay;
                 else if (playerNumber) board += PlayerNumberDisplay;
-                else if (match) board += BlankSpaceDisplay;
+                else board += BlankSpaceDisplay;
             }
 
             board += "[br]";
