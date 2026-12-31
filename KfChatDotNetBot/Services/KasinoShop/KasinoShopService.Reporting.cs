@@ -38,6 +38,8 @@ public partial class KasinoShopService
         string? levelUpMessage = null;
         var wagerRequirementComplete = false;
         (string Text, string? DmText)? psychosisAnnouncement = null;
+        KasinoShopProfileDbModel? whisperProfile = null;
+        DateTimeOffset whisperNow = default;
         int kfId = 0;
 
         await _dbWriteLock.WaitAsync(ct);
@@ -121,12 +123,18 @@ public partial class KasinoShopService
 
             if (sendWhisper)
             {
-                await SendWhisperAsync(profile, netEffect, now, ct);
+                whisperProfile = profile;
+                whisperNow = now;
             }
         }
         finally
         {
             _dbWriteLock.Release();
+        }
+
+        if (whisperProfile != null)
+        {
+            await SendWhisperAsync(whisperProfile, netEffect, whisperNow, ct);
         }
 
         if (levelUpMessage != null)

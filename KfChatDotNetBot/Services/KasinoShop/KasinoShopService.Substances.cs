@@ -340,10 +340,7 @@ public partial class KasinoShopService
                         {
                             psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
                         }
-                        else
-                        {
-                            await db.SaveChangesAsync(ct);
-                        }
+                        await db.SaveChangesAsync(ct);
                     }
                 }
             }
@@ -569,10 +566,7 @@ public partial class KasinoShopService
                     {
                         psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
                     }
-                    else
-                    {
-                        await db.SaveChangesAsync(ct);
-                    }
+                    await db.SaveChangesAsync(ct);
                 }
             }
         }
@@ -606,13 +600,39 @@ public partial class KasinoShopService
     {
         var psychosisClearDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopPsychosisClearDays)).ToType<double>();
 
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
-        var now = DateTimeOffset.UtcNow;
+        var isPsychotic = false;
+        (string Text, string? DmText)? psychosisAnnouncement = null;
+        var kfId = gambler.User.KfId;
 
-        if (IsPsychotic(profile.StateData, psychosisClearDays, now))
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: true, ct);
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
+            kfId = profile.User.KfId;
+            var now = DateTimeOffset.UtcNow;
+
+            if (IsPsychotic(profile.StateData, psychosisClearDays, now))
+            {
+                isPsychotic = true;
+                psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        if (isPsychotic)
+        {
+            if (psychosisAnnouncement != null)
+            {
+                await SendRoomAsync(psychosisAnnouncement.Value.Text, autoDeleteAfter: TimeSpan.FromSeconds(10));
+                if (!string.IsNullOrEmpty(psychosisAnnouncement.Value.DmText))
+                {
+                    _ = SendPrivatelyAsync(kfId, psychosisAnnouncement.Value.DmText, ct);
+                }
+            }
         }
         else
         {
@@ -772,7 +792,11 @@ public partial class KasinoShopService
         var psychosisSayings = settings[BuiltIn.Keys.KasinoShopPsychosisSayings].JsonDeserialize<List<string>>() ?? [];
         var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
 
-        if (psychosisSayings.Count == 0) return null;
+        if (psychosisSayings.Count == 0)
+        {
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
 
         var formatted = profile.User.FormatUsername();
         var assetQuote = GetMostExpensiveAsset(profile.Assets)?.Name ?? "Yeezys";

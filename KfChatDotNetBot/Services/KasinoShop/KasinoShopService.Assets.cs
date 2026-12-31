@@ -231,36 +231,47 @@ public partial class KasinoShopService
 
     public async Task PrintAssetsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
-        var now = DateTimeOffset.UtcNow;
-
-        foreach (var asset in profile.Assets)
-        {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
-        }
-        await db.SaveChangesAsync(ct);
-
-        var soberChip = HasSoberChip(profile.StateData, now)
-            ? $"[br]Sober chip: {DaysSober(profile.StateData, now)} days clean{(CaliforniaSober(profile.StateData, now) ? " (California sober)" : "")}"
-            : "";
-
-        var ordered = profile.Assets.OrderByDescending(a => a.CurrentValue).ToList();
-        if (ordered.Count == 0)
-        {
-            await SendChatAsync(
-                $"{gambler.User.FormatUsername()}, you don't have any assets.{(string.IsNullOrEmpty(soberChip) ? "" : $"{soberChip}.")}",
-                autoDeleteAfter: TimeSpan.FromSeconds(60));
-            return;
-        }
-
         var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
-        var lines = new List<string> { $"{gambler.User.FormatUsername()}'s assets:{soberChip}" };
-        for (var i = 0; i < ordered.Count; i++)
+
+        string message;
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            lines.Add($"{i + 1}: {FormatAsset(ordered[i], houseTaxWarnRatio, now)}");
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
+            var now = DateTimeOffset.UtcNow;
+
+            foreach (var asset in profile.Assets)
+            {
+                await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
+            }
+            await db.SaveChangesAsync(ct);
+
+            var soberChip = HasSoberChip(profile.StateData, now)
+                ? $"[br]Sober chip: {DaysSober(profile.StateData, now)} days clean{(CaliforniaSober(profile.StateData, now) ? " (California sober)" : "")}"
+                : "";
+
+            var ordered = profile.Assets.OrderByDescending(a => a.CurrentValue).ToList();
+            if (ordered.Count == 0)
+            {
+                message = $"{gambler.User.FormatUsername()}, you don't have any assets.{(string.IsNullOrEmpty(soberChip) ? "" : $"{soberChip}.")}";
+            }
+            else
+            {
+                var lines = new List<string> { $"{gambler.User.FormatUsername()}'s assets:{soberChip}" };
+                for (var i = 0; i < ordered.Count; i++)
+                {
+                    lines.Add($"{i + 1}: {FormatAsset(ordered[i], houseTaxWarnRatio, now)}");
+                }
+                message = string.Join("[br]", lines);
+            }
         }
-        await SendChatAsync(string.Join("[br]", lines), autoDeleteAfter: TimeSpan.FromSeconds(60));
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        await SendChatAsync(message, autoDeleteAfter: TimeSpan.FromSeconds(60));
     }
 
     public async Task PrintSmashableShopAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -639,21 +650,36 @@ public partial class KasinoShopService
 
     public async Task<string> GetTaxedAssetsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
         var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
-        var now = DateTimeOffset.UtcNow;
 
-        var parts = new List<string>();
-        foreach (var asset in profile.Assets.Where(a => a.Investment?.InvestmentType == InvestmentType.House))
+        var taxed = new List<(int Id, string Formatted, decimal TaxesOwed)>();
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
-            if (asset.Investment!.TaxesOwed > 0)
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
+            var now = DateTimeOffset.UtcNow;
+
+            foreach (var asset in profile.Assets.Where(a => a.Investment?.InvestmentType == InvestmentType.House))
             {
-                parts.Add($"(ID: {asset.Id}) {FormatAsset(asset, houseTaxWarnRatio, now)} - you owe {await asset.Investment.TaxesOwed.FormatKasinoCurrencyAsync()}.");
+                await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
+                if (asset.Investment!.TaxesOwed > 0)
+                {
+                    taxed.Add((asset.Id, FormatAsset(asset, houseTaxWarnRatio, now), asset.Investment.TaxesOwed));
+                }
             }
+            await db.SaveChangesAsync(ct);
         }
-        await db.SaveChangesAsync(ct);
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        var parts = new List<string>(taxed.Count);
+        foreach (var item in taxed)
+        {
+            parts.Add($"(ID: {item.Id}) {item.Formatted} - you owe {await item.TaxesOwed.FormatKasinoCurrencyAsync()}.");
+        }
         return string.Join("[br]", parts);
     }
 

@@ -791,7 +791,7 @@ public static class BuiltIn
         [BuiltInSetting("Share of whispers that are sinister in deepest psychosis", SettingValueType.Text, "0.5", DecimalRegex)]
         public static string KasinoShopWhisperDeepSinister = "Kasino.Shop.Whisper.DeepSinister";
         [BuiltInSetting("Share of whispers that are darkest in deepest psychosis", SettingValueType.Text, "0.4", DecimalRegex)]
-        public static string KasinoShopWhisperDarkest = "Kasino.Shop.Whisper.Darkest";
+        public static string KasinoShopWhisperDarkest = "Kasino.Shop.Whisper.DarkestChance";
         [BuiltInSetting("Price of opening a skin case in Krypto", SettingValueType.Text, "250000", DecimalRegex)]
         public static string KasinoShopCasePrice = "Kasino.Shop.Case.Price";
         [BuiltInSetting("Number of closest tag/emote combos sampled when rolling a case skin", SettingValueType.Text, "40", WholeNumberRegex)]

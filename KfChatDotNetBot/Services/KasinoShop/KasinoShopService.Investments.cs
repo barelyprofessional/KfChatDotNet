@@ -48,34 +48,47 @@ public partial class KasinoShopService
 
     public async Task PrintInvestmentsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
-        var now = DateTimeOffset.UtcNow;
-
-        foreach (var asset in profile.Assets.Where(a => a.AssetType == AssetType.Investment))
-        {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
-        }
-        await db.SaveChangesAsync(ct);
-
-        var investments = profile.Assets
-            .Where(a => a.AssetType == AssetType.Investment && a.Investment != null)
-            .OrderByDescending(a => a.CurrentValue)
-            .ToList();
-
-        if (investments.Count == 0)
-        {
-            await SendChatAsync($"{gambler.User.FormatUsername()}, you don't have any investments.", autoDeleteAfter: TimeSpan.FromSeconds(60));
-            return;
-        }
-
         var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
-        var lines = new List<string> { $"{gambler.User.FormatUsername()}'s investments:" };
-        for (var i = 0; i < investments.Count; i++)
+
+        string message;
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            lines.Add($"{i + 1}: {FormatAsset(investments[i], houseTaxWarnRatio, now)}");
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
+            var now = DateTimeOffset.UtcNow;
+
+            foreach (var asset in profile.Assets.Where(a => a.AssetType == AssetType.Investment))
+            {
+                await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
+            }
+            await db.SaveChangesAsync(ct);
+
+            var investments = profile.Assets
+                .Where(a => a.AssetType == AssetType.Investment && a.Investment != null)
+                .OrderByDescending(a => a.CurrentValue)
+                .ToList();
+
+            if (investments.Count == 0)
+            {
+                message = $"{gambler.User.FormatUsername()}, you don't have any investments.";
+            }
+            else
+            {
+                var lines = new List<string> { $"{gambler.User.FormatUsername()}'s investments:" };
+                for (var i = 0; i < investments.Count; i++)
+                {
+                    lines.Add($"{i + 1}: {FormatAsset(investments[i], houseTaxWarnRatio, now)}");
+                }
+                message = string.Join("[br]", lines);
+            }
         }
-        await SendChatAsync(string.Join("[br]", lines), autoDeleteAfter: TimeSpan.FromSeconds(60));
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        await SendChatAsync(message, autoDeleteAfter: TimeSpan.FromSeconds(60));
     }
 
     public async Task PrintInvestmentPricesAsync(CancellationToken ct = default)
@@ -415,21 +428,30 @@ public partial class KasinoShopService
         var shoeMarketRefreshHours = settings[BuiltIn.Keys.KasinoShopShoeMarketRefreshHours].ToType<double>();
         var shoePriceRanges = settings[BuiltIn.Keys.KasinoShopShoePriceRanges].JsonDeserialize<Dictionary<ShoeBrand, ShoePriceRangeSetting>>() ?? new();
 
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-        var now = DateTimeOffset.UtcNow;
-
-        if (EnsureShoeMarketFresh(profile, gambler, shoeMarketRefreshHours, shoePriceRanges, now))
-        {
-            await db.SaveChangesAsync(ct);
-        }
-
         var lines = new List<string> { "Shoes for sale:" };
-        for (var i = 0; i < profile.StateData.ShoeMarketOffers.Count; i++)
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            var offer = profile.StateData.ShoeMarketOffers[i];
-            lines.Add($"{i + 1}: Investment Shoes: {offer.Brand} shoes worth {offer.Price:N2}");
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+            var now = DateTimeOffset.UtcNow;
+
+            if (EnsureShoeMarketFresh(profile, gambler, shoeMarketRefreshHours, shoePriceRanges, now))
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            for (var i = 0; i < profile.StateData.ShoeMarketOffers.Count; i++)
+            {
+                var offer = profile.StateData.ShoeMarketOffers[i];
+                lines.Add($"{i + 1}: Investment Shoes: {offer.Brand} shoes worth {offer.Price:N2}");
+            }
         }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
         await SendChatAsync(string.Join("[br]", lines), autoDeleteAfter: TimeSpan.FromSeconds(15));
     }
 
@@ -610,34 +632,52 @@ public partial class KasinoShopService
 
     public async Task PrintSkinsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
-        var now = DateTimeOffset.UtcNow;
+        var skinBuffs = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopSkinBuffs)).JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
 
-        var skins = profile.Assets
-            .Where(a => a.AssetType == AssetType.Investment && a.Investment?.InvestmentType == InvestmentType.Skin)
-            .ToList();
+        var skinEntries = new List<(string Equipped, string Name, int Id, decimal CurrentValue, string Buff)>();
+        await _dbWriteLock.WaitAsync(ct);
+        try
+        {
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
+            var now = DateTimeOffset.UtcNow;
 
-        if (skins.Count == 0)
+            var skins = profile.Assets
+                .Where(a => a.AssetType == AssetType.Investment && a.Investment?.InvestmentType == InvestmentType.Skin)
+                .ToList();
+
+            if (skins.Count > 0)
+            {
+                foreach (var s in skins)
+                {
+                    await ApplyPendingInterestAndTaxesAsync(db, s, now, ct);
+                }
+                await db.SaveChangesAsync(ct);
+
+                foreach (var skin in skins.OrderByDescending(s => s.CurrentValue))
+                {
+                    var extra = GetSkinExtra(skin);
+                    var buff = extra != null ? GetSkinBuffText(extra.Tag, skinBuffs) : "";
+                    var equipped = profile.StateData.EquippedSkinAssetId == skin.Id ? "(equipped) " : "";
+                    skinEntries.Add((equipped, skin.Name, skin.Id, skin.CurrentValue, buff));
+                }
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        if (skinEntries.Count == 0)
         {
             await SendChatAsync($"{gambler.User.FormatUsername()}, you don't have any skins. !open case to get one.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
-        foreach (var s in skins)
-        {
-            await ApplyPendingInterestAndTaxesAsync(db, s, now, ct);
-        }
-        await db.SaveChangesAsync(ct);
-
-        var skinBuffs = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopSkinBuffs)).JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
         var lines = new List<string> { $"{gambler.User.FormatUsername()}'s skins:" };
-        foreach (var skin in skins.OrderByDescending(s => s.CurrentValue))
+        foreach (var skin in skinEntries)
         {
-            var extra = GetSkinExtra(skin);
-            var buff = extra != null ? GetSkinBuffText(extra.Tag, skinBuffs) : "";
-            var equipped = profile.StateData.EquippedSkinAssetId == skin.Id ? "(equipped) " : "";
-            lines.Add($"{equipped}{skin.Name} (ID: {skin.Id}) worth {await skin.CurrentValue.FormatKasinoCurrencyAsync()} - {(buff == "" ? "no buff" : buff)}");
+            lines.Add($"{skin.Equipped}{skin.Name} (ID: {skin.Id}) worth {await skin.CurrentValue.FormatKasinoCurrencyAsync()} - {(skin.Buff == "" ? "no buff" : skin.Buff)}");
         }
         lines.Add("!equip <id> to equip one.");
         await SendChatAsync(string.Join("[br]", lines), autoDeleteAfter: TimeSpan.FromSeconds(30));
