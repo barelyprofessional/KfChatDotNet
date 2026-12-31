@@ -2,6 +2,7 @@ using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Settings;
+using Microsoft.EntityFrameworkCore;
 
 namespace KfChatDotNetBot.Services.KasinoShop;
 
@@ -9,73 +10,105 @@ public partial class KasinoShopService
 {
     public async Task ProcessSponsorshipAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-
-        if (profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
+        string reply;
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await SendChatAsync($"{gambler.User.FormatUsername()}, you are already sponsored.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+
+            if (profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
+            {
+                reply = $"{gambler.User.FormatUsername()}, you are already sponsored.";
+            }
+            else
+            {
+                profile.State |= KasinoShopProfileStateFlags.IsSponsored;
+                await db.SaveChangesAsync(ct);
+                reply = $"{gambler.User.FormatUsername()}, you are now sponsored! You can claim your bonus every day with !sponsor bonus";
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
         }
 
-        profile.State |= KasinoShopProfileStateFlags.IsSponsored;
-        await db.SaveChangesAsync(ct);
-        await SendChatAsync(
-            $"{gambler.User.FormatUsername()}, you are now sponsored! You can claim your bonus every day with !sponsor bonus",
-            autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await SendChatAsync(reply, autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task ProcessSponsorshipEndAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        await _dbWriteLock.WaitAsync(ct);
+        try
+        {
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
 
-        profile.State &= ~KasinoShopProfileStateFlags.IsSponsored;
-        await db.SaveChangesAsync(ct);
+            profile.State &= ~KasinoShopProfileStateFlags.IsSponsored;
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
         await SendChatAsync($"{gambler.User.FormatUsername()}, you are no longer sponsored!", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task ProcessSponsorBonusAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-        if (!profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
-        {
-            await tx.RollbackAsync(ct);
-            await SendChatAsync($"{gambler.User.FormatUsername()}, you aren't sponsored. Use !shop sponsorship first.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
-        var now = DateTimeOffset.UtcNow;
-        if (profile.StateData.LastSponsorBonus.HasValue && now - profile.StateData.LastSponsorBonus.Value < TimeSpan.FromDays(1))
-        {
-            await tx.RollbackAsync(ct);
-            await SendChatAsync($"{gambler.User.FormatUsername()}, you already claimed your bonus in the last 24 hours.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
         var sponsorLevels = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopSponsorLevels)).JsonDeserialize<List<SponsorLevelSettingEntry>>() ?? [];
-        var bonus = GetSponsorBonus(profile.StateData.SponsorXp, sponsorLevels);
-        if (bonus <= 0)
+
+        string reply;
+        var autoDelete = TimeSpan.FromSeconds(10);
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await tx.RollbackAsync(ct);
-            await SendChatAsync($"{gambler.User.FormatUsername()}, no sponsor bonus is currently configured.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
+            await using var db = new ApplicationDbContext();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+            var now = DateTimeOffset.UtcNow;
+
+            if (!profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
+            {
+                await tx.RollbackAsync(ct);
+                reply = $"{gambler.User.FormatUsername()}, you aren't sponsored. Use !shop sponsorship first.";
+            }
+            else if (profile.StateData.LastSponsorBonus.HasValue && now - profile.StateData.LastSponsorBonus.Value < TimeSpan.FromDays(1))
+            {
+                await tx.RollbackAsync(ct);
+                reply = $"{gambler.User.FormatUsername()}, you already claimed your bonus in the last 24 hours.";
+            }
+            else
+            {
+                var bonus = GetSponsorBonus(profile.StateData.SponsorXp, sponsorLevels);
+                if (bonus <= 0)
+                {
+                    await tx.RollbackAsync(ct);
+                    reply = $"{gambler.User.FormatUsername()}, no sponsor bonus is currently configured.";
+                }
+                else
+                {
+                    profile.StateData.StatTracker.TotalDeposited += bonus;
+                    profile.StateData.SponsorWagerRequirement = (profile.StateData.SponsorWagerRequirement ?? 0m) + bonus;
+                    profile.StateData.LastSponsorBonus = now;
+
+                    var newBalance = await ModifyGamblerBalanceInTxAsync(db, gambler.Id, bonus, TransactionSourceEventType.Sponsorship, "Daily sponsor bonus", now, ct);
+                    await db.SaveChangesAsync(ct);
+                    await tx.CommitAsync(ct);
+
+                    reply = $"{gambler.User.FormatUsername()}, you claimed your sponsor bonus of {await bonus.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}. {FormatSponsorProgress(profile.StateData.SponsorXp, sponsorLevels)}";
+                    autoDelete = TimeSpan.FromSeconds(15);
+                }
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
         }
 
-        profile.StateData.StatTracker.TotalDeposited += bonus;
-        profile.StateData.SponsorWagerRequirement = (profile.StateData.SponsorWagerRequirement ?? 0m) + bonus;
-        profile.StateData.LastSponsorBonus = now;
-
-        var newBalance = await ModifyGamblerBalanceInTxAsync(db, gambler.Id, bonus, TransactionSourceEventType.Sponsorship, "Daily sponsor bonus", now, ct);
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-
-        await SendChatAsync(
-            $"{gambler.User.FormatUsername()}, you claimed your sponsor bonus of {await bonus.FormatKasinoCurrencyAsync()}. Balance: {await newBalance.FormatKasinoCurrencyAsync()}. {FormatSponsorProgress(profile.StateData.SponsorXp, sponsorLevels)}",
-            autoDeleteAfter: TimeSpan.FromSeconds(15));
+        await SendChatAsync(reply, autoDeleteAfter: autoDelete);
     }
 
     public async Task<decimal> GetCurrentCrackPriceAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -100,7 +133,7 @@ public partial class KasinoShopService
     {
         var tolerance = GetCrackTolerance(profile.StateData, now);
         var discount = GetSkinBonus(profile, profile.Assets, SkinBuff.CrackPrice, skinBuffs);
-        return crackPrice * (tolerance + 1) * (1m - discount);
+        return crackPrice * (tolerance + 1) * Math.Max(0m, 1m - discount);
     }
 
     public async Task PrintDrugMarketAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -190,125 +223,149 @@ public partial class KasinoShopService
         var psychosisChancePerDose = settings[BuiltIn.Keys.KasinoShopPsychosisChancePerDose].ToType<double>();
         var skinBuffs = settings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
 
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true);
-        var now = DateTimeOffset.UtcNow;
-        var sd = profile.StateData;
-        var name = gambler.User.FormatUsername();
+        var messages = new List<string>();
+        (string Text, string? DmText)? psychosisAnnouncement = null;
+        var kfId = gambler.User.KfId;
 
-        if (InRehab(sd, now))
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await SendChatAsync($"{name}, you're in rehab, no drugs for another {FormatTimeLeft(sd.RehabUntil)}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true);
+            kfId = profile.User.KfId;
+            var now = DateTimeOffset.UtcNow;
+            var sd = profile.StateData;
+            var name = gambler.User.FormatUsername();
 
-        if (!drugNames.ContainsKey(drugType))
-        {
-            await SendChatAsync($"{name}, invalid drug. 1 - crack, 2 - weed, 3 - floor nugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
-        var spendAmount = amount ?? drugType switch
-        {
-            1 => CalculateCrackPrice(profile, baseCrackPrice, skinBuffs, now),
-            2 => weedPricePerHour,
-            3 => 1m,
-            _ => 0m
-        };
-
-        if (spendAmount <= 0)
-        {
-            await SendChatAsync($"{name}, you have to spend money to buy drugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
-        if (drugType != 3)
-        {
-            if (profile.KryptoBalance < spendAmount)
+            if (InRehab(sd, now))
             {
-                var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
-                await SendChatAsync(
-                    $"{name}, you can't afford to buy {await spendAmount.FormatKasinoCurrencyAsync()} worth of {drugNames[drugType]}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
-                    autoDeleteAfter: TimeSpan.FromSeconds(10));
-                return;
+                messages.Add($"{name}, you're in rehab, no drugs for another {FormatTimeLeft(sd.RehabUntil)}.");
+            }
+            else if (!drugNames.ContainsKey(drugType))
+            {
+                messages.Add($"{name}, invalid drug. 1 - crack, 2 - weed, 3 - floor nugs.");
+            }
+            else
+            {
+                var spendAmount = amount ?? drugType switch
+                {
+                    1 => CalculateCrackPrice(profile, baseCrackPrice, skinBuffs, now),
+                    2 => weedPricePerHour,
+                    3 => 1m,
+                    _ => 0m
+                };
+
+                if (drugType == 3 && spendAmount < 1)
+                {
+                    messages.Add($"{name}, you must smoke at least 1 floor nug.");
+                }
+                else if (spendAmount <= 0)
+                {
+                    messages.Add($"{name}, you have to spend money to buy drugs.");
+                }
+                else if (drugType != 3 && profile.KryptoBalance < spendAmount)
+                {
+                    var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
+                    messages.Add($"{name}, you can't afford to buy {await spendAmount.FormatKasinoCurrencyAsync()} worth of {drugNames[drugType]}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}");
+                }
+                else if (drugType == 3 && sd.FloorNugs <= 0)
+                {
+                    messages.Add($"{name}, you have no floor nugs.");
+                }
+                else
+                {
+                    if (drugType == 3 && sd.FloorNugs < spendAmount)
+                    {
+                        messages.Add($"{name}, you only have {sd.FloorNugs} floor nugs, so that's all you could smoke right now.");
+                        spendAmount = sd.FloorNugs;
+                    }
+
+                    var exceedsWeedMax = false;
+                    if (drugType is 2 or 3)
+                    {
+                        var hoursLeft = IsWeeded(sd, now) ? Math.Max(0, (sd.WeedBuffEnds!.Value - now).TotalHours) : 0;
+                        var newHours = drugType == 2
+                            ? (weedPricePerHour > 0 ? (double)(spendAmount / weedPricePerHour) : 0)
+                            : (int)spendAmount * weedNugMinutes / 60.0;
+
+                        if (hoursLeft + newHours > weedMaxHours)
+                        {
+                            exceedsWeedMax = true;
+                            messages.Add($"{name}, you can only have {weedMaxHours} hours of weed going at once. You have {FormatTime(TimeSpan.FromHours(hoursLeft))} left.");
+                        }
+                    }
+
+                    if (!exceedsWeedMax)
+                    {
+                        if (drugType == 1 && HasSoberChip(sd, now))
+                        {
+                            LoseSoberChip(sd);
+                            messages.Add($"{name} lost their sober chip.");
+                        }
+
+                        if (drugType is 1 or 2)
+                        {
+                            profile.KryptoBalance -= spendAmount;
+                        }
+
+                        var announcePsychosis = false;
+                        if (drugType == 1)
+                        {
+                            var imgTag = string.IsNullOrWhiteSpace(crackImageUrl) ? "" : $"[br][img]{crackImageUrl}[/img]";
+                            messages.Add($"Strange lights and puffs of smoke can be seen around the corner next to {name}'s vacant desk.{imgTag}");
+                            SmokeCrack(profile, profile.Assets, skinBuffs, crackDurationMinutes, psychosisClearDays, psychosisSafeTolerance, psychosisChancePerDose, now);
+                            announcePsychosis = IsPsychotic(sd, psychosisClearDays, now);
+                        }
+                        else if (drugType == 2)
+                        {
+                            var buffLength = TimeSpan.FromHours(weedPricePerHour > 0 ? (double)(spendAmount / weedPricePerHour) : 0);
+                            var voicesNote = IsPsychotic(sd, psychosisClearDays, now) ? " The voices get a little quieter." : "";
+                            messages.Add($"{name} is smoking weed.{voicesNote}");
+                            SmokeWeed(profile, profile.Assets, skinBuffs, buffLength, now);
+                            if (weedNugEarnIntervalMinutes > 0 && buffLength.TotalMinutes > weedNugEarnIntervalMinutes)
+                            {
+                                sd.FloorNugs += (int)(buffLength.TotalMinutes / weedNugEarnIntervalMinutes);
+                            }
+                        }
+                        else
+                        {
+                            var nugCount = (int)spendAmount;
+                            sd.FloorNugs = Math.Max(0, sd.FloorNugs - nugCount);
+                            messages.Add($"{name} is smoking dank floor nugs.");
+                            SmokeWeed(profile, profile.Assets, skinBuffs, TimeSpan.FromMinutes(weedNugMinutes * nugCount), now);
+                        }
+
+                        SyncProfileStateFlags(profile, psychosisClearDays, now);
+                        if (announcePsychosis)
+                        {
+                            psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
+                        }
+                        else
+                        {
+                            await db.SaveChangesAsync(ct);
+                        }
+                    }
+                }
             }
         }
-        else
+        finally
         {
-            if (sd.FloorNugs <= 0)
-            {
-                await SendChatAsync($"{name}, you have no floor nugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                return;
-            }
-
-            if (sd.FloorNugs < spendAmount)
-            {
-                await SendChatAsync($"{name}, you only have {sd.FloorNugs} floor nugs, so that's all you could smoke right now.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                spendAmount = sd.FloorNugs;
-            }
+            _dbWriteLock.Release();
         }
 
-        if (drugType is 2 or 3)
+        foreach (var msg in messages)
         {
-            var hoursLeft = IsWeeded(sd, now) ? Math.Max(0, (sd.WeedBuffEnds!.Value - now).TotalHours) : 0;
-            var newHours = drugType == 2
-                ? (weedPricePerHour > 0 ? (double)(spendAmount / weedPricePerHour) : 0)
-                : (int)spendAmount * weedNugMinutes / 60.0;
+            await SendChatAsync(msg, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        }
 
-            if (hoursLeft + newHours > weedMaxHours)
+        if (psychosisAnnouncement != null)
+        {
+            await SendRoomAsync(psychosisAnnouncement.Value.Text, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            if (!string.IsNullOrEmpty(psychosisAnnouncement.Value.DmText))
             {
-                await SendChatAsync(
-                    $"{name}, you can only have {weedMaxHours} hours of weed going at once. You have {FormatTime(TimeSpan.FromHours(hoursLeft))} left.",
-                    autoDeleteAfter: TimeSpan.FromSeconds(10));
-                return;
+                _ = SendPrivatelyAsync(kfId, psychosisAnnouncement.Value.DmText, ct);
             }
         }
-
-        if (drugType == 1 && HasSoberChip(sd, now))
-        {
-            LoseSoberChip(sd);
-            await SendChatAsync($"{name} lost their sober chip.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-        }
-
-        if (drugType is 1 or 2)
-        {
-            profile.KryptoBalance -= spendAmount;
-        }
-
-        var announcePsychosis = false;
-        if (drugType == 1)
-        {
-            var imgTag = string.IsNullOrWhiteSpace(crackImageUrl) ? "" : $"[br][img]{crackImageUrl}[/img]";
-            await SendChatAsync($"Strange lights and puffs of smoke can be seen around the corner next to {name}'s vacant desk.{imgTag}", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            SmokeCrack(profile, profile.Assets, skinBuffs, crackDurationMinutes, psychosisClearDays, psychosisSafeTolerance, psychosisChancePerDose, now);
-            announcePsychosis = IsPsychotic(sd, psychosisClearDays, now);
-        }
-        else if (drugType == 2)
-        {
-            var buffLength = TimeSpan.FromHours(weedPricePerHour > 0 ? (double)(spendAmount / weedPricePerHour) : 0);
-            var voicesNote = IsPsychotic(sd, psychosisClearDays, now) ? " The voices get a little quieter." : "";
-            await SendChatAsync($"{name} is smoking weed.{voicesNote}", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            SmokeWeed(profile, profile.Assets, skinBuffs, buffLength, now);
-            if (weedNugEarnIntervalMinutes > 0 && buffLength.TotalMinutes > weedNugEarnIntervalMinutes)
-            {
-                sd.FloorNugs += (int)(buffLength.TotalMinutes / weedNugEarnIntervalMinutes);
-            }
-        }
-        else
-        {
-            var nugCount = (int)spendAmount;
-            sd.FloorNugs = Math.Max(0, sd.FloorNugs - nugCount);
-            await SendChatAsync($"{name} is smoking dank floor nugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            SmokeWeed(profile, profile.Assets, skinBuffs, TimeSpan.FromMinutes(weedNugMinutes * nugCount), now);
-        }
-
-        SyncProfileStateFlags(profile, psychosisClearDays, now);
-        if (announcePsychosis)
-        {
-            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, ct);
-        }
-
-        await db.SaveChangesAsync(ct);
     }
 
     public async Task ProcessRehabAsync(GamblerDbModel gambler, bool confirm, CancellationToken ct = default)
@@ -332,62 +389,76 @@ public partial class KasinoShopService
         var apologyTourXpShare = settings[BuiltIn.Keys.KasinoShopApologyTourXpShare].ToType<decimal>();
         var skinBuffs = settings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
 
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
-        var now = DateTimeOffset.UtcNow;
-        var sd = profile.StateData;
-        var name = gambler.User.FormatUsername();
-
-        if (InRehab(sd, now))
+        string reply;
+        var autoDelete = TimeSpan.FromSeconds(10);
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await SendChatAsync($"{name}, you have {FormatTimeLeft(sd.RehabUntil)} of rehab left.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
+            var now = DateTimeOffset.UtcNow;
+            var sd = profile.StateData;
+            var name = gambler.User.FormatUsername();
+
+            if (InRehab(sd, now))
+            {
+                reply = $"{name}, you have {FormatTimeLeft(sd.RehabUntil)} of rehab left.";
+            }
+            else
+            {
+                var tolerance = GetCrackTolerance(sd, now);
+                var psychotic = IsPsychotic(sd, psychosisClearDays, now);
+                if (tolerance == 0 && !psychotic)
+                {
+                    var clean = HasSoberChip(sd, now) ? $" You've been clean for {DaysSober(sd, now)} days." : "";
+                    reply = $"{name}, you don't need rehab.{clean}";
+                }
+                else
+                {
+                    var trackedBalance = await db.Gamblers
+                        .Where(g => g.Id == gambler.Id)
+                        .Select(g => g.Balance)
+                        .FirstOrDefaultAsync(ct);
+                    var netWorth = await CalculateNetWorthAsync(db, profile, trackedBalance, now, ct);
+                    var discount = GetSkinBonus(profile, profile.Assets, SkinBuff.RehabPrice, skinBuffs);
+                    var price = Math.Max(minRehabPrice, Math.Round(netWorth * rehabNetWorthPercent * Math.Max(0m, 1m - discount), 2));
+                    var rehabLength = GetRehabLength(sd, psychosisClearDays, minRehabDays, rehabDaysPerDose, psychosisRehabDays, now);
+                    var lengthText = FormatTime(rehabLength);
+
+                    if (!confirm)
+                    {
+                        await db.SaveChangesAsync(ct);
+                        var psychosisText = psychotic ? " and your psychosis" : "";
+                        var apology = profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored) && sd.SponsorXpLost > 0
+                            ? $" We will give back {sd.SponsorXpLost * apologyTourXpShare:N0} XP upon completion of rehab."
+                            : "";
+                        reply = $"{name}, you need {lengthText} of rehab for {await price.FormatKasinoCurrencyAsync()}. No drugs until it's over. Finishing it clears your tolerance of {tolerance}{psychosisText}. {apology} Quitting on your own would take {FormatTimeLeft(GetRecoveredAt(sd, psychosisClearDays, now))}. !shop rehab confirm to check in.";
+                        autoDelete = TimeSpan.FromSeconds(20);
+                    }
+                    else if (profile.KryptoBalance < price)
+                    {
+                        await db.SaveChangesAsync(ct);
+                        var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
+                        reply = $"{name}, you don't have enough krypto for rehab, it costs {await price.FormatKasinoCurrencyAsync()}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}";
+                    }
+                    else
+                    {
+                        profile.KryptoBalance -= price;
+                        EnterRehab(sd, rehabLength, now);
+                        SyncProfileStateFlags(profile, psychosisClearDays, now);
+                        await db.SaveChangesAsync(ct);
+
+                        reply = $"{name} checked into rehab for {lengthText}. It cost {await price.FormatKasinoCurrencyAsync()}.";
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
         }
 
-        var tolerance = GetCrackTolerance(sd, now);
-        var psychotic = IsPsychotic(sd, psychosisClearDays, now);
-        if (tolerance == 0 && !psychotic)
-        {
-            var clean = HasSoberChip(sd, now) ? $" You've been clean for {DaysSober(sd, now)} days." : "";
-            await SendChatAsync($"{name}, you don't need rehab.{clean}", autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
-        var netWorth = await CalculateNetWorthAsync(db, profile, gambler.Balance, now, ct);
-        var discount = GetSkinBonus(profile, profile.Assets, SkinBuff.RehabPrice, skinBuffs);
-        var price = Math.Max(minRehabPrice, Math.Round(netWorth * rehabNetWorthPercent * (1m - discount), 2));
-        var rehabLength = GetRehabLength(sd, psychosisClearDays, minRehabDays, rehabDaysPerDose, psychosisRehabDays, now);
-        var lengthText = FormatTime(rehabLength);
-
-        if (!confirm)
-        {
-            await db.SaveChangesAsync(ct);
-            var psychosisText = psychotic ? " and your psychosis" : "";
-            var apology = profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored) && sd.SponsorXpLost > 0
-                ? $" We will give back {sd.SponsorXpLost * apologyTourXpShare:N0} XP upon completion of rehab."
-                : "";
-            await SendChatAsync(
-                $"{name}, you need {lengthText} of rehab for {await price.FormatKasinoCurrencyAsync()}. No drugs until it's over. Finishing it clears your tolerance of {tolerance}{psychosisText}. {apology} Quitting on your own would take {FormatTimeLeft(GetRecoveredAt(sd, psychosisClearDays, now))}. !shop rehab confirm to check in.",
-                autoDeleteAfter: TimeSpan.FromSeconds(20));
-            return;
-        }
-
-        if (profile.KryptoBalance < price)
-        {
-            await db.SaveChangesAsync(ct);
-            var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
-            await SendChatAsync(
-                $"{name}, you don't have enough krypto for rehab, it costs {await price.FormatKasinoCurrencyAsync()}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
-                autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
-        }
-
-        profile.KryptoBalance -= price;
-        EnterRehab(sd, rehabLength, now);
-        SyncProfileStateFlags(profile, psychosisClearDays, now);
-        await db.SaveChangesAsync(ct);
-
-        await SendChatAsync($"{name} checked into rehab for {lengthText}. It cost {await price.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await SendChatAsync(reply, autoDeleteAfter: autoDelete);
     }
 
     public async Task<decimal> GetRelapsePriceAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -415,7 +486,7 @@ public partial class KasinoShopService
     {
         var crackPrice = CalculateCrackPrice(profile, baseCrackPrice, skinBuffs, now);
         var discount = GetSkinBonus(profile, profile.Assets, SkinBuff.RelapsePrice, skinBuffs);
-        return crackPrice * relapsePriceMultiplier * (1m - discount);
+        return crackPrice * relapsePriceMultiplier * Math.Max(0m, 1m - discount);
     }
 
     private async Task SendRelapseOfferAsync(
@@ -460,41 +531,75 @@ public partial class KasinoShopService
         var psychosisChancePerDose = settings[BuiltIn.Keys.KasinoShopPsychosisChancePerDose].ToType<double>();
         var skinBuffs = settings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
 
-        await using var db = new ApplicationDbContext();
-        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true);
-        var now = DateTimeOffset.UtcNow;
+        var showMarket = false;
+        string? reply = null;
+        (string Text, string? DmText)? psychosisAnnouncement = null;
+        var kfId = gambler.User.KfId;
 
-        if (!InRehab(profile.StateData, now) || !allowRelapse)
+        await _dbWriteLock.WaitAsync(ct);
+        try
+        {
+            await using var db = new ApplicationDbContext();
+            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true);
+            kfId = profile.User.KfId;
+            var now = DateTimeOffset.UtcNow;
+
+            if (!InRehab(profile.StateData, now) || !allowRelapse)
+            {
+                showMarket = true;
+            }
+            else
+            {
+                var price = CalculateRelapsePrice(profile, baseCrackPrice, relapsePriceMultiplier, skinBuffs, now);
+                if (profile.KryptoBalance < price)
+                {
+                    var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
+                    reply = $"{gambler.User.FormatUsername()}, Mr. Christmas wants {await price.FormatKasinoCurrencyAsync()} up front. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}";
+                }
+                else
+                {
+                    profile.KryptoBalance -= price;
+                    profile.StateData.RehabUntil = null;
+                    SmokeCrack(profile, profile.Assets, skinBuffs, crackDurationMinutes, psychosisClearDays, psychosisSafeTolerance, psychosisChancePerDose, now);
+                    SyncProfileStateFlags(profile, psychosisClearDays, now);
+
+                    reply = $"{gambler.User.FormatUsername()} got kicked out of rehab after being caught in the alley with Mr. Christmas.";
+
+                    if (IsPsychotic(profile.StateData, psychosisClearDays, now))
+                    {
+                        psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
+                    }
+                    else
+                    {
+                        await db.SaveChangesAsync(ct);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
+
+        if (showMarket)
         {
             await PrintDrugMarketAsync(gambler, ct);
             return;
         }
 
-        var price = CalculateRelapsePrice(profile, baseCrackPrice, relapsePriceMultiplier, skinBuffs, now);
-        if (profile.KryptoBalance < price)
+        if (reply != null)
         {
-            var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
-            await SendChatAsync(
-                $"{gambler.User.FormatUsername()}, Mr. Christmas wants {await price.FormatKasinoCurrencyAsync()} up front. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
-                autoDeleteAfter: TimeSpan.FromSeconds(10));
-            return;
+            await SendChatAsync(reply, autoDeleteAfter: TimeSpan.FromSeconds(10));
         }
 
-        profile.KryptoBalance -= price;
-        profile.StateData.RehabUntil = null;
-        SmokeCrack(profile, profile.Assets, skinBuffs, crackDurationMinutes, psychosisClearDays, psychosisSafeTolerance, psychosisChancePerDose, now);
-        SyncProfileStateFlags(profile, psychosisClearDays, now);
-
-        await SendChatAsync(
-            $"{gambler.User.FormatUsername()} got kicked out of rehab after being caught in the alley with Mr. Christmas.",
-            autoDeleteAfter: TimeSpan.FromSeconds(10));
-
-        if (IsPsychotic(profile.StateData, psychosisClearDays, now))
+        if (psychosisAnnouncement != null)
         {
-            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, ct);
+            await SendRoomAsync(psychosisAnnouncement.Value.Text, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            if (!string.IsNullOrEmpty(psychosisAnnouncement.Value.DmText))
+            {
+                _ = SendPrivatelyAsync(kfId, psychosisAnnouncement.Value.DmText, ct);
+            }
         }
-
-        await db.SaveChangesAsync(ct);
     }
 
     public async Task CheckPsychosisAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -507,8 +612,7 @@ public partial class KasinoShopService
 
         if (IsPsychotic(profile.StateData, psychosisClearDays, now))
         {
-            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, ct);
-            await db.SaveChangesAsync(ct);
+            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: true, ct);
         }
         else
         {
@@ -652,11 +756,12 @@ public partial class KasinoShopService
         sd.PsychosisTinyBets = 0;
     }
 
-    private async Task AnnouncePsychosisAsync(
+    private async Task<(string Text, string? DmText)?> AnnouncePsychosisAsync(
         ApplicationDbContext db,
         KasinoShopProfileDbModel profile,
         string rawUsername,
         DateTimeOffset now,
+        bool sendImmediately = true,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -667,7 +772,7 @@ public partial class KasinoShopService
         var psychosisSayings = settings[BuiltIn.Keys.KasinoShopPsychosisSayings].JsonDeserialize<List<string>>() ?? [];
         var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
 
-        if (psychosisSayings.Count == 0) return;
+        if (psychosisSayings.Count == 0) return null;
 
         var formatted = profile.User.FormatUsername();
         var assetQuote = GetMostExpensiveAsset(profile.Assets)?.Name ?? "Yeezys";
@@ -678,18 +783,28 @@ public partial class KasinoShopService
             .Replace("{formatted}", formatted)
             .Replace("{assetQuote}", assetQuote);
 
-        await SendRoomAsync(text, autoDeleteAfter: TimeSpan.FromSeconds(10));
         profile.StateData.LastPsychosisAnnounced = now;
-        await BadPressAsync(profile, now, ct);
+        var dmText = await BadPressAsync(profile, now, ct);
         SyncProfileStateFlags(profile, psychosisClearDays, now);
-        _ = db;
+        await db.SaveChangesAsync(ct);
+
+        if (sendImmediately)
+        {
+            await SendRoomAsync(text, autoDeleteAfter: TimeSpan.FromSeconds(10));
+            if (!string.IsNullOrEmpty(dmText))
+            {
+                _ = SendPrivatelyAsync(profile.User.KfId, dmText, ct);
+            }
+        }
+
+        return (text, dmText);
     }
 
-    private async Task BadPressAsync(KasinoShopProfileDbModel profile, DateTimeOffset now, CancellationToken ct = default)
+    private async Task<string?> BadPressAsync(KasinoShopProfileDbModel profile, DateTimeOffset now, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var sd = profile.StateData;
-        if (sd.SponsorXp <= 0) return;
+        if (sd.SponsorXp <= 0) return null;
 
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KasinoShopBadPressCooldownHours,
@@ -699,7 +814,7 @@ public partial class KasinoShopService
         ]);
         var badPressCooldownHours = settings[BuiltIn.Keys.KasinoShopBadPressCooldownHours].ToType<double>();
         if (sd.LastBadPress.HasValue && now - sd.LastBadPress.Value < TimeSpan.FromHours(badPressCooldownHours))
-            return;
+            return null;
 
         var badPressXpLoss = settings[BuiltIn.Keys.KasinoShopBadPressXpLoss].ToType<decimal>();
         var sponsorLevels = settings[BuiltIn.Keys.KasinoShopSponsorLevels].JsonDeserialize<List<SponsorLevelSettingEntry>>() ?? [];
@@ -708,24 +823,24 @@ public partial class KasinoShopService
         sd.LastBadPress = now;
         var oldLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
         var discount = GetSkinBonus(profile, profile.Assets, SkinBuff.BadPress, skinBuffs);
-        var lost = sd.SponsorXp * badPressXpLoss * (1m - discount);
+        var lost = sd.SponsorXp * badPressXpLoss * Math.Max(0m, 1m - discount);
         sd.SponsorXp -= lost;
         sd.SponsorXpLost += lost;
 
         if (!profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
-            return;
+            return null;
 
         var newLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
         var dropped = newLevel < oldLevel ? $" You got dropped to sponsor level {newLevel}." : "";
-        _ = SendPrivatelyAsync(profile.User.KfId, $"We saw that. For this transgression, you lost {lost:N0} sponsor XP.{dropped}", ct);
+        return $"We saw that. For this transgression, you lost {lost:N0} sponsor XP.{dropped}";
     }
 
-    private async Task<bool> ApologyTourAsync(KasinoShopProfileDbModel profile, DateTimeOffset now, CancellationToken ct = default)
+    private async Task<string?> ApologyTourAsync(KasinoShopProfileDbModel profile, DateTimeOffset now, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         var sd = profile.StateData;
         if (!HasSoberChip(sd, now) || !profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored) || sd.SponsorXpLost <= 0)
-            return false;
+            return null;
 
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KasinoShopSponsorLevels,
@@ -740,10 +855,7 @@ public partial class KasinoShopService
         sd.SponsorXpLost = 0m;
         var newLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
         var back = newLevel > oldLevel ? $" They're back up to sponsor level {newLevel}." : "";
-        await SendRoomAsync(
-            $"{profile.User.FormatUsername()} finished rehab and is really sorry for everything they said about the Kasino. We forgave them and gave back {forgiven:N0} sponsor XP.{back}",
-            autoDeleteAfter: TimeSpan.FromSeconds(30));
-        return true;
+        return $"{profile.User.FormatUsername()} finished rehab and is really sorry for everything they said about the Kasino. We forgave them and gave back {forgiven:N0} sponsor XP.{back}";
     }
 
     private async Task SendWhisperAsync(KasinoShopProfileDbModel profile, decimal net, DateTimeOffset now, CancellationToken ct = default)
@@ -772,7 +884,7 @@ public partial class KasinoShopService
         var depth = GetPsychosisDepth(sd, psychosisDeepDays, now);
         var chance = whisperStartChance + (whisperDeepChance - whisperStartChance) * depth;
         if (IsWeeded(sd, now)) chance *= weedCalm;
-        chance *= 1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, skinBuffs);
+        chance *= Math.Max(0.0, 1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, skinBuffs));
 
         if (Random.Shared.NextDouble() >= chance) return;
 

@@ -6,7 +6,6 @@ using KfChatDotNetBot.Settings;
 using NLog;
 using StackExchange.Redis;
 using System.Text.Json.Serialization;
-using KfChatDotNetBot.Commands.Kasino;
 
 namespace KfChatDotNetBot.Services;
 

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using KfChatDotNetBot.Commands.Kasino;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Settings;

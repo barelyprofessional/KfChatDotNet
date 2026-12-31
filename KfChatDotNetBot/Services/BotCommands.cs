@@ -72,6 +72,7 @@ internal class BotCommands
                 if (user.Ignored) return;
                 var continueAfterProcess = HasAttribute<AllowAdditionalMatches>(command);
                 var shopCommand = HasAttribute<ShopCommand>(command);
+                if (shopCommand && _bot.BotServices.KasinoShop == null) continue;
                 var kasinoCommand = HasAttribute<KasinoCommand>(command) || shopCommand;
                 var wagerCommand = HasAttribute<WagerCommand>(command);
                 if (kasinoCommand)
@@ -85,8 +86,6 @@ internal class BotCommands
                     _bot.SendChatMessage($"{message.Author.FormatUsername()}, you've been permanently banned from the kasino. Contact support for more information.");
                     return;
                 }
-
-                if (shopCommand && _bot.BotServices.KasinoShop == null) continue;
 
                 if (wagerCommand)
                 {
@@ -130,7 +129,7 @@ internal class BotCommands
     
     private async Task ProcessMessageAsync(ICommand command, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments)
     {
-        var cts = new CancellationTokenSource(command.Timeout);
+        using var cts = new CancellationTokenSource(command.Timeout);
         var task = Task.Run(() => command.RunCommand(_bot, message, user, arguments, cts.Token), cts.Token);
         try
         {

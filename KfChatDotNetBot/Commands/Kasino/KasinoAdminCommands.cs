@@ -32,7 +32,13 @@ public class TempExcludeCommand : ICommand
             return;
         }
 
-        var targetUser = await db.Users.FirstOrDefaultAsync(x => x.KfId == Convert.ToInt32(userId.Value), cancellationToken: ctx);
+        if (!userId.Value.TryParseInt(out var targetKfId))
+        {
+            await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid user ID.");
+            return;
+        }
+
+        var targetUser = await db.Users.FirstOrDefaultAsync(x => x.KfId == targetKfId, cancellationToken: ctx);
         if (targetUser == null)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, couldn't find user with that ID");
@@ -42,10 +48,15 @@ public class TempExcludeCommand : ICommand
         var exclusionTime = TimeSpan.FromSeconds(600);
         if (arguments.TryGetValue("seconds", out var seconds))
         {
-            exclusionTime = TimeSpan.FromSeconds(Convert.ToInt32(seconds.Value));
+            if (!seconds.Value.TryParseInt(out var exclusionSeconds) || exclusionSeconds <= 0)
+            {
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, exclusion duration must be a positive number of seconds.");
+                return;
+            }
+            exclusionTime = TimeSpan.FromSeconds(exclusionSeconds);
         }
         
-        var targetGambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
+        var targetGambler = await Money.GetGamblerEntityAsync(targetUser.Id, ct: ctx);
 
         if (targetGambler == null)
         {
@@ -78,6 +89,8 @@ public class TempExcludeCommand : ICommand
 [KasinoCommand]
 public class KasinoGameToggleCommand : ICommand
 {
+    internal static readonly Regex GameSettingPattern = new(@"^Kasino\.(?<game>\w+)\.Enabled$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public List<Regex> Patterns => [
         new Regex(@"^admin kasino (?<game>\w+) (?<action>enable|disable)$", RegexOptions.IgnoreCase),
         new Regex("^kasino (?<action>open|close)$", RegexOptions.IgnoreCase)
@@ -109,15 +122,17 @@ public class KasinoGameToggleCommand : ICommand
             gameName = gameArg.Value;
         }
         
-        var action = actionArg.Value.ToLower();
+        var action = actionArg.Value.ToLowerInvariant();
         var shouldEnable = action is "enable" or "open";
         var status = shouldEnable ? "enabled" : "disabled";
         
         await using var db = new ApplicationDbContext();
-        var gameSettingPattern = new Regex(@"^Kasino\.(?<game>\w+)\.Enabled$", RegexOptions.IgnoreCase);
 
         var allGameSettings = await db.Settings
-            .Where(s => s.Key.StartsWith("Kasino.") && s.Key.EndsWith(".Enabled") && !s.Key.Contains("DailyDollar"))
+            .Where(s => s.Key.StartsWith("Kasino.") &&
+                        s.Key.EndsWith(".Enabled") &&
+                        s.Key != BuiltIn.Keys.KasinoShopEnabled &&
+                        !s.Key.Contains("DailyDollar"))
             .ToListAsync(ctx);
         
         // Handle "all" games
@@ -136,7 +151,7 @@ public class KasinoGameToggleCommand : ICommand
         // Handle individual game - find matching setting key
         var matchedSetting = allGameSettings.FirstOrDefault(s =>
         {
-            var match = gameSettingPattern.Match(s.Key);
+            var match = GameSettingPattern.Match(s.Key);
             return match.Success && match.Groups["game"].Value.Equals(gameName, StringComparison.OrdinalIgnoreCase);
         });
         
@@ -149,7 +164,7 @@ public class KasinoGameToggleCommand : ICommand
         
         await SettingsProvider.SetValueAsBooleanAsync(matchedSetting.Key, shouldEnable);
         
-        var match = gameSettingPattern.Match(matchedSetting.Key);
+        var match = GameSettingPattern.Match(matchedSetting.Key);
         var gameDisplayName = match.Groups["game"].Value.Humanize();
         
         await botInstance.SendChatMessageAsync(
@@ -179,22 +194,23 @@ public class KasinoGameListCommand : ICommand
         ]);
 
         await using var db = new ApplicationDbContext();
-        var gameSettingPattern = new Regex(@"^Kasino\.(?<game>\w+)\.Enabled$", RegexOptions.IgnoreCase);
-        
+
         var allGameSettings = await db.Settings
-            .Where(s => s.Key.StartsWith("Kasino.") && s.Key.EndsWith(".Enabled"))
+            .Where(s => s.Key.StartsWith("Kasino.") &&
+                        s.Key.EndsWith(".Enabled") &&
+                        s.Key != BuiltIn.Keys.KasinoShopEnabled)
             .ToListAsync(ctx);
 
         var orderedSettings = allGameSettings.OrderBy(s =>
         {
-            var match = gameSettingPattern.Match(s.Key);
+            var match = KasinoGameToggleCommand.GameSettingPattern.Match(s.Key);
             return match.Groups["game"].Value;
         });
 
         foreach (var setting in orderedSettings)
         {
             var isEnabled = setting.Value?.Equals("true", StringComparison.OrdinalIgnoreCase) ?? false;
-            var match = gameSettingPattern.Match(setting.Key);
+            var match = KasinoGameToggleCommand.GameSettingPattern.Match(setting.Key);
             var gameName = match.Groups["game"].Value.Humanize();
 
             var status = isEnabled

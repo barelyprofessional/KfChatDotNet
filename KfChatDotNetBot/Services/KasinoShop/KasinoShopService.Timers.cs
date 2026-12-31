@@ -56,13 +56,31 @@ public partial class KasinoShopService
             }
         }
 
-        // 1. Lever return timer (persisted in Redis)
+        // 1. Respect initial startup delay before running announcements or passive polls
+        if (now < _pollReadyAt)
+        {
+            ConsiderDeadline(_pollReadyAt);
+            return nextDeadline - now;
+        }
+
+        // 2. Lever return timer (persisted in Redis)
         if (state.LeverReturnsAt.HasValue)
         {
             if (now >= state.LeverReturnsAt.Value)
             {
-                await UpdateRuntimeStateAsync(s => s.LeverReturnsAt = null, ct);
-                await SendRoomAsync("A lever returned to its original position.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                var cleared = false;
+                await UpdateRuntimeStateAsync(s =>
+                {
+                    if (s.LeverReturnsAt.HasValue && now >= s.LeverReturnsAt.Value)
+                    {
+                        s.LeverReturnsAt = null;
+                        cleared = true;
+                    }
+                }, ct);
+                if (cleared)
+                {
+                    await SendRoomAsync("A lever returned to its original position.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                }
             }
             else
             {
@@ -70,16 +88,9 @@ public partial class KasinoShopService
             }
         }
 
-        // 2. Active car shifts (persisted in SQLite)
+        // 3. Active car shifts (persisted in SQLite)
         var nextShiftDeadline = await ProcessDueCarShiftsAsync(now, ct);
         ConsiderDeadline(nextShiftDeadline);
-
-        // 3. Respect initial startup delay before running passive room polls
-        if (now < _pollReadyAt)
-        {
-            ConsiderDeadline(_pollReadyAt);
-            return nextDeadline - now;
-        }
 
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.KasinoShopTaxCheckIntervalHours,
@@ -134,9 +145,18 @@ public partial class KasinoShopService
 
         foreach (var car in activeCars)
         {
-            var extra = string.IsNullOrEmpty(car.Extra)
-                ? null
-                : JsonSerializer.Deserialize<CarExtraData>(car.Extra);
+            CarExtraData? extra;
+            try
+            {
+                extra = string.IsNullOrEmpty(car.Extra)
+                    ? null
+                    : JsonSerializer.Deserialize<CarExtraData>(car.Extra);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Failed to deserialize CarExtraData for asset {AssetId}; skipping.", car.Id);
+                continue;
+            }
 
             var endsAt = extra?.ShiftEndsAt ?? (extra?.LastWorked + TimeSpan.FromHours(workShiftHours));
             if (!endsAt.HasValue || now >= endsAt.Value)
@@ -155,6 +175,10 @@ public partial class KasinoShopService
             {
                 await CompleteCarShiftAsync(assetId, ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception e)
             {
                 _logger.Error(e, "Failed to complete car shift for asset {AssetId}.", assetId);
@@ -166,27 +190,35 @@ public partial class KasinoShopService
 
     private async Task RunTaxCollectionOnceAsync(CancellationToken ct)
     {
-        await using var db = new ApplicationDbContext();
-        var now = DateTimeOffset.UtcNow;
-        var houses = await db.KasinoShopAssets
-            .Include(a => a.Profile).ThenInclude(p => p.User)
-            .Include(a => a.Investment)
-            .Include(a => a.ValueChangeReports)
-            .Where(a => a.AssetType == AssetType.Investment && a.Investment != null && a.Investment.InvestmentType == InvestmentType.House)
-            .ToListAsync(ct);
-
         var foreclosedMessages = new List<string>();
-        foreach (var house in houses)
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            await ApplyPendingInterestAndTaxesAsync(db, house, now, ct);
-            if (house.Investment?.InForeclosure == true)
-            {
-                foreclosedMessages.Add($"{house.Profile.User.FormatUsername()}'s {house.Name} has been foreclosed on by the kasino to pay for unpaid property taxes.");
-                db.KasinoShopAssets.Remove(house);
-            }
-        }
+            await using var db = new ApplicationDbContext();
+            var now = DateTimeOffset.UtcNow;
+            var houses = await db.KasinoShopAssets
+                .Include(a => a.Profile).ThenInclude(p => p.User)
+                .Include(a => a.Investment)
+                .Include(a => a.ValueChangeReports)
+                .Where(a => a.AssetType == AssetType.Investment && a.Investment != null && a.Investment.InvestmentType == InvestmentType.House)
+                .ToListAsync(ct);
 
-        await db.SaveChangesAsync(ct);
+            foreach (var house in houses)
+            {
+                await ApplyPendingInterestAndTaxesAsync(db, house, now, ct);
+                if (house.Investment?.InForeclosure == true)
+                {
+                    foreclosedMessages.Add($"{house.Profile.User.FormatUsername()}'s {house.Name} has been foreclosed on by the kasino to pay for unpaid property taxes.");
+                    db.KasinoShopAssets.Remove(house);
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+        finally
+        {
+            _dbWriteLock.Release();
+        }
 
         foreach (var msg in foreclosedMessages)
         {
@@ -203,40 +235,70 @@ public partial class KasinoShopService
         var announceCooldown = TimeSpan.FromHours(settings[BuiltIn.Keys.KasinoShopPsychosisAnnounceHours].ToType<double>());
         var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
 
-        await using var db = new ApplicationDbContext();
-        var now = DateTimeOffset.UtcNow;
+        const KasinoShopProfileStateFlags activeFlags =
+            KasinoShopProfileStateFlags.IsPsychotic |
+            KasinoShopProfileStateFlags.HasSoberChip |
+            KasinoShopProfileStateFlags.InRehab;
 
-        var profiles = await db.KasinoShopProfiles
-            .Include(p => p.User)
-            .Include(p => p.Assets).ThenInclude(a => a.Investment)
-            .ToListAsync(ct);
+        var pendingMessages = new List<(string Text, TimeSpan AutoDelete, string? DmText, int KfId)>();
 
-        var changed = false;
-        foreach (var profile in profiles)
+        await _dbWriteLock.WaitAsync(ct);
+        try
         {
-            NormalizeProfileStateData(profile);
-            if (await ApologyTourAsync(profile, now, ct))
-            {
-                changed = true;
-            }
+            await using var db = new ApplicationDbContext();
+            var now = DateTimeOffset.UtcNow;
 
-            if (!IsPsychotic(profile.StateData, psychosisClearDays, now) || InRehab(profile.StateData, now))
-            {
-                continue;
-            }
+            var profiles = await db.KasinoShopProfiles
+                .Include(p => p.User)
+                .Include(p => p.Assets).ThenInclude(a => a.Investment)
+                .Where(p => (p.State & activeFlags) != 0)
+                .ToListAsync(ct);
 
-            if (profile.StateData.LastPsychosisAnnounced.HasValue && now - profile.StateData.LastPsychosisAnnounced.Value < announceCooldown)
+            foreach (var profile in profiles)
             {
-                continue;
-            }
+                NormalizeProfileStateData(profile);
+                var previousState = profile.State;
 
-            await AnnouncePsychosisAsync(db, profile, profile.User.KfUsername, now, ct);
-            changed = true;
+                var apologyMessage = await ApologyTourAsync(profile, now, ct);
+                SyncProfileStateFlags(profile, psychosisClearDays, now);
+                if (apologyMessage != null || profile.State != previousState)
+                {
+                    await db.SaveChangesAsync(ct);
+                    if (apologyMessage != null)
+                    {
+                        pendingMessages.Add((apologyMessage, TimeSpan.FromSeconds(30), null, 0));
+                    }
+                }
+
+                if (!IsPsychotic(profile.StateData, psychosisClearDays, now) || InRehab(profile.StateData, now))
+                {
+                    continue;
+                }
+
+                if (profile.StateData.LastPsychosisAnnounced.HasValue && now - profile.StateData.LastPsychosisAnnounced.Value < announceCooldown)
+                {
+                    continue;
+                }
+
+                var announcement = await AnnouncePsychosisAsync(db, profile, profile.User.KfUsername, now, sendImmediately: false, ct);
+                if (announcement != null)
+                {
+                    pendingMessages.Add((announcement.Value.Text, TimeSpan.FromSeconds(10), announcement.Value.DmText, profile.User.KfId));
+                }
+            }
+        }
+        finally
+        {
+            _dbWriteLock.Release();
         }
 
-        if (changed)
+        foreach (var (text, autoDelete, dmText, kfId) in pendingMessages)
         {
-            await db.SaveChangesAsync(ct);
+            await SendRoomAsync(text, autoDeleteAfter: autoDelete);
+            if (!string.IsNullOrEmpty(dmText))
+            {
+                _ = SendPrivatelyAsync(kfId, dmText, ct);
+            }
         }
     }
 }

@@ -38,8 +38,18 @@ public partial class KasinoShopService
             (2, switchHigh)
         ];
 
-        var best = routes.OrderBy(r => r.flips + Math.Abs(current - r.start) / step).First();
-        var clicks = (current - best.start) / step;
+        (int flips, decimal start) best;
+        decimal clicks;
+        try
+        {
+            best = routes.OrderBy(r => r.flips + Math.Abs(current - r.start) / step).First();
+            clicks = (current - best.start) / step;
+        }
+        catch (OverflowException)
+        {
+            await SendChatAsync($"Current rigging modifier: {current:0.####}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
 
         var parts = new List<string>();
         if (best.flips > 0)

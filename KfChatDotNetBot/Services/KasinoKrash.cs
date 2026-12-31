@@ -2,7 +2,6 @@ using System.Text.Json;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models.DbModels;
 using KfChatDotNetBot.Settings;
-using KfChatDotNetBot.Commands.Kasino;
 using NLog;
 using StackExchange.Redis;
 using RandN;

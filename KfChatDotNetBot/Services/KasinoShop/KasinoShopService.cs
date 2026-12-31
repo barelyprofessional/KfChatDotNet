@@ -1,5 +1,6 @@
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Settings;
+using Microsoft.EntityFrameworkCore;
 using NLog;
 
 namespace KfChatDotNetBot.Services.KasinoShop;
@@ -17,9 +18,12 @@ public partial class KasinoShopService
     private readonly ChatBot _bot;
     private readonly CancellationToken _cancellationToken;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
+    private readonly SemaphoreSlim _dbWriteLock = new(1, 1);
+    private readonly object _houseEdgeLock = new();
     private readonly SemaphoreSlim _schedulerSignal = new(0, 1);
 
     private KasinoShopStateModel _runtimeState = new();
+    private decimal _defaultHouseEdgeModifier;
     private DateTimeOffset _pollReadyAt = DateTimeOffset.MinValue;
     private Task? _schedulerTask;
     private bool _initialized;
@@ -27,7 +31,23 @@ public partial class KasinoShopService
     /// <summary>
     /// Global additive house edge modifier applied across all players (persisted in Redis).
     /// </summary>
-    public decimal DefaultHouseEdgeModifier { get; private set; }
+    public decimal DefaultHouseEdgeModifier
+    {
+        get
+        {
+            lock (_houseEdgeLock)
+            {
+                return _defaultHouseEdgeModifier;
+            }
+        }
+        private set
+        {
+            lock (_houseEdgeLock)
+            {
+                _defaultHouseEdgeModifier = value;
+            }
+        }
+    }
 
     public KasinoShopService(ChatBot bot, CancellationToken cancellationToken = default)
     {
@@ -60,7 +80,18 @@ public partial class KasinoShopService
         {
             if (_initialized) return;
 
-            var loaded = await LoadRedisStateAsync();
+            try
+            {
+                await using var db = new ApplicationDbContext();
+                await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", ct);
+                await db.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=5000;", ct);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Failed to configure SQLite WAL mode / busy_timeout; continuing with default settings.");
+            }
+
+            var (loadOk, loaded) = await LoadRedisStateAsync();
             _runtimeState = loaded ?? new KasinoShopStateModel();
             DefaultHouseEdgeModifier = _runtimeState.DefaultHouseEdgeModifier;
 
@@ -76,7 +107,7 @@ public partial class KasinoShopService
                 dirty = true;
             }
 
-            if (dirty)
+            if (dirty && loadOk)
             {
                 await SaveRedisStateAsync(_runtimeState);
             }
@@ -97,22 +128,23 @@ public partial class KasinoShopService
         return (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopMinWithdrawAmount)).ToType<decimal>();
     }
 
-    private async Task<KasinoShopStateModel?> LoadRedisStateAsync()
+    private async Task<(bool Ok, KasinoShopStateModel? State)> LoadRedisStateAsync()
     {
         if (!Redis.IsAvailable)
         {
             _logger.Warn("Redis is unavailable; KasinoShop global state and timers will run in-memory.");
-            return null;
+            return (false, null);
         }
 
         try
         {
-            return await Redis.GetJsonAsync<KasinoShopStateModel>(RedisStateKey);
+            var state = await Redis.GetJsonAsync<KasinoShopStateModel>(RedisStateKey);
+            return (true, state);
         }
         catch (Exception e)
         {
             _logger.Warn(e, "Failed to load KasinoShop state from Redis; falling back to in-memory defaults.");
-            return null;
+            return (false, null);
         }
     }
 

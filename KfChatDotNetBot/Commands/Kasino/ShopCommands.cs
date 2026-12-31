@@ -39,7 +39,7 @@ public class ShopGlobalLoanResetCommand : ICommand
         new Regex(@"^admin shop global loan reset$", RegexOptions.IgnoreCase)
     ];
 
-    public string? HelpText => "!admin shop global loan reset to clear all active Kasino Shop loans.";
+    public string? HelpText => "!admin shop global loan reset to clear all Kasino Shop loans.";
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
@@ -95,8 +95,8 @@ public class ShopSetDifficultyCommand : ICommand
 
     public List<Regex> Patterns =>
     [
-        new Regex(@"^shop difficulty (?<betstr>.+)$", RegexOptions.IgnoreCase),
-        new Regex(@"^shop difficulty$", RegexOptions.IgnoreCase)
+        new Regex(@"^shop difficulty\s*$", RegexOptions.IgnoreCase),
+        new Regex(@"^shop difficulty (?<betstr>.+)$", RegexOptions.IgnoreCase)
     ];
 
     public string? HelpText => "!shop difficulty <profile|default> to set or reset your difficulty for Cecil-based games using the Cecil tool.";
@@ -123,6 +123,14 @@ public class ShopSetDifficultyCommand : ICommand
         }
 
         var diff = betstr.Value.Trim();
+        if (diff.Length == 0)
+        {
+            await botInstance.SendChatMessageAsync(
+                $"{user.FormatUsername()}, use the cecil tool to set your difficulty. {CecilHelperLink}",
+                autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
+
         if (diff.Equals("DEFAULT", StringComparison.OrdinalIgnoreCase))
         {
             await shop.SetDifficultyAsync(gambler, "", ctx);
@@ -151,16 +159,16 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 5)
                 return $"Beta profile format error. Expected 5 parameters, but found {parts.Length}.";
 
-            if (!parts[1].TryParseDouble(out var weight) || weight <= 0)
+            if (!parts[1].TryParseDouble(out var weight) || !double.IsFinite(weight) || weight <= 0)
                 return $"volatility weight value '{parts[1]}' is not valid, value must be a number greater than 0.";
 
-            if (!parts[2].TryParseDouble(out var maxWin) || maxWin <= 1.0)
+            if (!parts[2].TryParseDouble(out var maxWin) || !double.IsFinite(maxWin) || maxWin <= 1.0)
                 return $"Max Win value '{parts[2]}' is not valid, value must be a number greater than 1.0x.";
 
-            if (!parts[3].TryParseDouble(out var lossRate) || lossRate < 0 || lossRate >= 1.0)
+            if (!parts[3].TryParseDouble(out var lossRate) || !double.IsFinite(lossRate) || lossRate < 0 || lossRate >= 1.0)
                 return $"loss rate percentage '{parts[3]}' is not valid, value must be between 0.0 and 1.0.";
 
-            if (!parts[4].TryParseDouble(out var targetEv) || targetEv <= 0)
+            if (!parts[4].TryParseDouble(out var targetEv) || !double.IsFinite(targetEv) || targetEv <= 0)
                 return $"target EV calculation setup value '{parts[4]}' is not valid, value must be a number greater than 0.";
 
             if (maxWin > 10000)
@@ -180,13 +188,13 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 4)
                 return $"Gamma profile format error. Expected 4 parameters, but found {parts.Length}.";
 
-            if (!parts[1].TryParseDouble(out var weight) || weight <= 0)
+            if (!parts[1].TryParseDouble(out var weight) || !double.IsFinite(weight) || weight <= 0)
                 return $"inverse risk weight value '{parts[1]}' is not valid, value must be a number greater than 0.";
 
-            if (!parts[2].TryParseDouble(out var lossRate) || lossRate < 0 || lossRate >= 1.0)
+            if (!parts[2].TryParseDouble(out var lossRate) || !double.IsFinite(lossRate) || lossRate < 0 || lossRate >= 1.0)
                 return $"loss rate percentage '{parts[2]}' is not valid, value must be between 0.0 and 1.0.";
 
-            if (!parts[3].TryParseDouble(out var targetEv) || targetEv <= 0)
+            if (!parts[3].TryParseDouble(out var targetEv) || !double.IsFinite(targetEv) || targetEv <= 0)
                 return $"target EV calculation setup value '{parts[3]}' is not valid, value must be a number greater than 0.";
 
             if (targetEv > 1.0)
@@ -375,7 +383,7 @@ public class LoanCommand : ICommand
             return;
         }
 
-        if (!amount.Value.TryParseDecimal(out var loanAmount))
+        if (!amount.Value.TryParseDecimal(out var loanAmount) || loanAmount <= 0)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid loan amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -420,7 +428,7 @@ public class RepaymentCommand : ICommand
             return;
         }
 
-        if (!amount.Value.TryParseDecimal(out var amountToPay))
+        if (!amount.Value.TryParseDecimal(out var amountToPay) || amountToPay <= 0)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid repayment amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -735,7 +743,7 @@ public class ShopStakeCommand : ICommand
         new Regex(@"^shop stake (?<amount>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase)
     ];
 
-    public string? HelpText => "!stake <amount> to stake your Krypto for market swings (minimum stake time: 1 week).";
+    public string? HelpText => "!stake <amount> to stake your Krypto for market swings.";
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
@@ -752,12 +760,12 @@ public class ShopStakeCommand : ICommand
         if (!arguments.TryGetValue("amount", out var amount))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, stake your crypto to take advantage of market swings. Minimum stake time: 1 week. !stake <amount>",
+                $"{user.FormatUsername()}, stake your crypto to take advantage of market swings. !stake <amount>",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
-        if (!amount.Value.TryParseDecimal(out var stakeAmount))
+        if (!amount.Value.TryParseDecimal(out var stakeAmount) || stakeAmount <= 0)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid stake amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -1062,7 +1070,10 @@ public class ShopDrugsCommand : ICommand
 
             if (!amountArg.Value.TryParseDecimal(out var amount) || amount < 1)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you have to spend money to buy drugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                var errorMessage = drug == 3
+                    ? "you must smoke at least 1 floor nug."
+                    : "you have to spend money to buy drugs.";
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {errorMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
 
@@ -1076,45 +1087,44 @@ public class ShopDrugsCommand : ICommand
         if (arguments.TryGetValue("choice", out var choice))
         {
             var ch = choice.Value.ToLowerInvariant();
-            int drug;
-            decimal amount;
-
             if (ch == "crack")
             {
                 await shop.ProcessDrugUseAsync(gambler, drugType: 1, amount: null, ctx);
                 return;
             }
+
+            if (!arguments.TryGetValue("amount", out var amountArg))
+            {
+                await botInstance.SendChatMessageAsync(
+                    $"{user.FormatUsername()}, you must specify how much drug you want to buy. !smoke <weed/nugs> <amount> !shop drugs <2/3> <amount>",
+                    autoDeleteAfter: TimeSpan.FromSeconds(10));
+                return;
+            }
+
+            if (!amountArg.Value.TryParseDecimal(out var amount))
+            {
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid drug amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                return;
+            }
+
+            int drug;
+            if (ch == "weed")
+            {
+                drug = 2;
+            }
             else
             {
-                if (!arguments.TryGetValue("amount", out var amountArg))
-                {
-                    await botInstance.SendChatMessageAsync(
-                        $"{user.FormatUsername()}, you must specify how much drug you want to buy. !smoke <weed/nugs> <amount> !shop drugs <2/3> <amount>",
-                        autoDeleteAfter: TimeSpan.FromSeconds(10));
-                    return;
-                }
+                drug = 3;
+                amount = decimal.Truncate(amount);
+            }
 
-                if (!amountArg.Value.TryParseDecimal(out amount))
-                {
-                    await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid drug amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                    return;
-                }
-
-                if (ch == "weed")
-                {
-                    drug = 2;
-                }
-                else
-                {
-                    drug = 3;
-                    amount = decimal.Truncate(amount);
-                }
-
-                if (amount < 1)
-                {
-                    await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you have to spend money to buy drugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                    return;
-                }
+            if (amount < 1)
+            {
+                var errorMessage = drug == 3
+                    ? "you must smoke at least 1 floor nug."
+                    : "you have to spend money to buy drugs.";
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {errorMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                return;
             }
 
             await shop.ProcessDrugUseAsync(gambler, drug, amount, ctx);
@@ -1128,6 +1138,8 @@ public class ShopDrugsCommand : ICommand
 [ShopCommand]
 public class ShopCarCommand : ICommand
 {
+    private const string InvalidCarChoiceMessage = "invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw).";
+
     public List<Regex> Patterns =>
     [
         new Regex(@"^buy car (?<choice>civic|type r|type-r|bentley|BMW|Audi)$", RegexOptions.IgnoreCase),
@@ -1157,7 +1169,7 @@ public class ShopCarCommand : ICommand
         {
             if (!num.Value.TryParseInt(out var carIndex))
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw).", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {InvalidCarChoiceMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
 
@@ -1172,7 +1184,7 @@ public class ShopCarCommand : ICommand
 
             if (carType == null)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw).", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {InvalidCarChoiceMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
 
@@ -1193,7 +1205,7 @@ public class ShopCarCommand : ICommand
 
             if (carType == null)
             {
-                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw).", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {InvalidCarChoiceMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
 
@@ -1445,7 +1457,7 @@ public class KeypadCommand : ICommand
         new Regex(@"^keypad (?<num>\d+(?:\.\d+)?)$", RegexOptions.IgnoreCase)
     ];
 
-    public string? HelpText => "!keypad <number> to set the rigging house edge modifier (values over 1000 represent negative values).";
+    public string? HelpText => "!keypad <number> to set the rigging house edge modifier (values above the configured negative offset represent negative values).";
     public UserRight RequiredRight => UserRight.TrueAndHonest;
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
