@@ -149,9 +149,15 @@ public class BotServices
 
     private async Task BuildKasinoShop()
     {
+        var enabled = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopEnabled)).ToBoolean();
+        if (!enabled)
+        {
+            _logger.Debug("KasinoShop is disabled");
+            KasinoShop = null;
+            return;
+        }
         _logger.Debug("Building the kasino shop");
-        //KasinoShop = new KasinoShop(_chatBot);
-        KasinoShop = null;
+        KasinoShop = new KasinoShop(_chatBot);
     }
     
     private async Task BuildShuffle()

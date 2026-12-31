@@ -71,7 +71,8 @@ internal class BotCommands
                 if (user == null) return;
                 if (user.Ignored) return;
                 var continueAfterProcess = HasAttribute<AllowAdditionalMatches>(command);
-                var kasinoCommand = HasAttribute<KasinoCommand>(command);
+                var shopCommand = HasAttribute<ShopCommand>(command);
+                var kasinoCommand = HasAttribute<KasinoCommand>(command) || shopCommand;
                 var wagerCommand = HasAttribute<WagerCommand>(command);
                 if (kasinoCommand)
                 {
@@ -84,6 +85,8 @@ internal class BotCommands
                     _bot.SendChatMessage($"{message.Author.FormatUsername()}, you've been permanently banned from the kasino. Contact support for more information.");
                     return;
                 }
+
+                if (shopCommand && _bot.BotServices.KasinoShop == null) continue;
 
                 if (wagerCommand)
                 {
@@ -257,6 +260,13 @@ internal class WagerCommand : Attribute;
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
 internal class KasinoCommand : Attribute;
+
+/// <summary>
+/// Use this on all commands that interact with the KasinoShop service.
+/// Implies KasinoCommand checks (system enabled + permanent ban check) and skips silently when KasinoShop is not running.
+/// </summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal class ShopCommand : Attribute;
 
 /// <summary>
 /// Use this on commands where the Regex should be tested even if there's no command prefix
