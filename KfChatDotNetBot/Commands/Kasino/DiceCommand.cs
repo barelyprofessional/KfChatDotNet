@@ -154,7 +154,7 @@ public class DiceCommand : ICommand
 
         var diceMeter = "";
 
-        if (rolled > 0.5 && rolled < 0.5 + edge)
+        if (rolled > 0.5 && rolled <= 1 - edge / 2)
         {
             // rigged dice scenario
             diceMeter += $"[B][COLOR={DICE_METER_LEFT_COLOR}]";
