@@ -1,4 +1,4 @@
-﻿using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Models.DbModels;
 using Money = KfChatDotNetBot.Services.Money;
 
 namespace KfChatDotNetBot.Models;
@@ -99,6 +99,53 @@ public static class BlackjackHelper
         return deck;
     }
     
+    // average return for a good player when the deck is stacked for or against them. a normal deck is about 1
+    private const decimal StackedWinReturn = 2.15m;
+    private const decimal StackedLossReturn = -0.05m;
+
+    /// <summary>
+    /// Normally the same as CreateDeck. The more rigging there is, the more often it keeps shuffling until it finds a deck that wins or loses
+    /// </summary>
+    /// <param name="rigging">How far to move the average return, 0.1 is 10% better for the player and 0 is a normal deck</param>
+    public static List<Card> CreateRiggedDeck(GamblerDbModel gambler, decimal rigging)
+    {
+        var deck = CreateDeck(gambler);
+        var chance = rigging > 0 ? rigging / (StackedWinReturn - 1) : rigging / (StackedLossReturn - 1);
+        if (Money.GetRandomDouble(gambler) >= (double)chance) return deck;
+        for (int i = 0; i < 100 && PlayTestHand(deck) != Math.Sign(rigging); i++) deck = CreateDeck(gambler);
+        return deck;
+    }
+
+    /// <summary>
+    /// Plays a deck the way a good player would, without doubling or splitting. Deals the same way as BlackjackCommand
+    /// </summary>
+    /// <returns>1 if they win, -1 if they lose, 0 if it's a push</returns>
+    private static int PlayTestHand(List<Card> deck)
+    {
+        var player = new List<Card> { deck[0], deck[2] };
+        var dealer = new List<Card> { deck[1], deck[3] };
+        int next = 4;
+        int value = CalculateHandValue(player);
+        int dealerValue = CalculateHandValue(dealer);
+        if (value == 21 || dealerValue == 21) return value.CompareTo(dealerValue); //blackjack ends it right away
+
+        int showing = dealer[1].GetValue(); //the first dealer card is the hidden one
+        while (IsSoftHand(player)
+                   ? value < 18 || (value == 18 && showing >= 9)
+                   : value < 12 || (value == 12 && showing < 4) || (value < 17 && showing >= 7))
+        {
+            player.Add(deck[next++]);
+            value = CalculateHandValue(player);
+        }
+        if (value > 21) return -1;
+
+        while (dealerValue < 17 || (dealerValue == 17 && IsSoftHand(dealer)))
+        {
+            dealer.Add(deck[next++]);
+            dealerValue = CalculateHandValue(dealer);
+        }
+        return dealerValue > 21 ? 1 : value.CompareTo(dealerValue);
+    }
     /// <summary>
     /// Calculate hand value with proper Ace handling
     /// </summary>
