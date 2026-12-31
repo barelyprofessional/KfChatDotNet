@@ -94,7 +94,7 @@ public class DiceCommand : ICommand
         // print dice game slider
         await botInstance.SendChatMessageAsync($"{ConstructDiceGameOutput(rolled, HouseEdge)}", autoDeleteAfter: cleanupDelay);
         decimal newBalance;
-        if (rolled > 0.5 + (1-HouseEdge))
+        if (rolled > 1 - HouseEdge / 2)
         {
             // you win dice
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, wager, WagerGame.Dice, ct: ctx);
