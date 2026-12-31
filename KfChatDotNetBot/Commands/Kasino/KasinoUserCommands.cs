@@ -29,16 +29,16 @@ public class GetBalanceCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         if (message.MessageRawHtmlDecoded.EndsWith("exact"))
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance is {gambler!.Balance}");
+                $"{user.FormatUsername()}, your balance is {gambler.Balance}");
         }
         else
         {
             await botInstance.SendChatMessageAsync(
-                $"{user.FormatUsername()}, your balance is {await gambler!.Balance.FormatKasinoCurrencyAsync()}");
+                $"{user.FormatUsername()}, your balance is {await gambler.Balance.FormatKasinoCurrencyAsync()}");
         }
 
 
@@ -65,11 +65,7 @@ public class GetExclusionCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user, GroupCollection arguments,
         CancellationToken ctx)
     {
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving {user.Id}'s gambler entity");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         var exclusion = await Money.GetActiveExclusionAsync(gambler.Id, ct: ctx);
         if (exclusion == null)
         {
@@ -172,11 +168,7 @@ public class RakebackCommand : ICommand
         CancellationToken ctx)
     {
         await using var db = new ApplicationDbContext();
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving {user.Id}'s gambler entity");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.MoneyRakebackPercentage, BuiltIn.Keys.MoneyRakebackMinimumAmount
         ]);
@@ -235,11 +227,7 @@ public class LossbackCommand : ICommand
     {
         var logger = LogManager.GetCurrentClassLogger();
         await using var db = new ApplicationDbContext();
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving {user.Id}'s gambler entity");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         var settings = await SettingsProvider.GetMultipleValuesAsync([
             BuiltIn.Keys.MoneyLossbackPercentage, BuiltIn.Keys.MoneyLossbackMinimumAmount
         ]);
@@ -308,11 +296,7 @@ public class AbandonKasinoCommand : ICommand
             return;
         }
         await using var db = new ApplicationDbContext();
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving {user.Id}'s gambler entity");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         db.Attach(gambler);
         gambler!.State = GamblerState.Abandoned;
         await db.SaveChangesAsync(ctx);
@@ -472,8 +456,8 @@ public class GetDailyDollarCommand : ICommand
                 autoDeleteAfter: TimeSpan.FromSeconds(15));
             return;
         }
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler!.Created.Date == DateTime.UtcNow.Date)
+        var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (gambler.Created.Date == DateTime.UtcNow.Date)
         {
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, new accounts cannot redeem a daily dollar",

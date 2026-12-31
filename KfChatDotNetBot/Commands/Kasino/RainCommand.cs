@@ -49,11 +49,7 @@ public class RainCommand : ICommand
         }
 
         var rain = await botInstance.BotServices.KasinoRain.GetRainState();
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         if (!arguments.TryGetValue("amount", out var amount)) //if you're trying to join a rain
         {
             if (rain == null) //if there are no lobbies

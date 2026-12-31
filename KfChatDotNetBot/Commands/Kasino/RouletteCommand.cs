@@ -134,12 +134,7 @@ public class RouletteCommand : ICommand
     {
         var logger = LogManager.GetCurrentClassLogger();
         var wager = Convert.ToDecimal(amountStr, CultureInfo.InvariantCulture);
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         
         // Check if user has enough balance
         if (gambler.Balance < wager)
@@ -607,11 +602,7 @@ public class RouletteCommand : ICommand
             return;
         }
 
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-        {
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
-        }
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         // Only refund bets belonging to the current active round (never a round already spinning)
         var activeWagerIds = activeRound.Bets

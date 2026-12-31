@@ -97,10 +97,7 @@ public class BlackjackCommand : ICommand
             colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value ?? throw new InvalidOperationException("Kiwi Farms Red Color was not defined"));
 
         var wager = Convert.ToDecimal(amountStr);
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (wager <= 0)
         {
@@ -221,10 +218,7 @@ public class BlackjackCommand : ICommand
             colorSettings[BuiltIn.Keys.KiwiFarmsGreenColor].Value ?? throw new InvalidOperationException("Kiwi Farms Green Color was not defined"),
             colorSettings[BuiltIn.Keys.KiwiFarmsRedColor].Value ?? throw new InvalidOperationException("Kiwi Farms Red Color was not defined"));
 
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         var activeWager = await _dbContext.Wagers
             .OrderBy(x => x.Id)

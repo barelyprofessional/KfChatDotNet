@@ -7,24 +7,6 @@ using KfChatDotNetBot.Services;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
-file static class ShopCommandHelpers
-{
-    public static async Task<GamblerDbModel> GetGamblerAsync(UserDbModel user, CancellationToken ct)
-    {
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ct);
-        return gambler ?? throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
-    }
-
-    public static bool TryParseInt(string value, out int result) =>
-        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out result);
-
-    public static bool TryParseDecimal(string value, out decimal result) =>
-        decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
-
-    public static bool TryParseDouble(string value, out double result) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
-}
-
 [ShopCommand]
 public class ShopGlobalResetCommand : ICommand
 {
@@ -97,7 +79,7 @@ public class ShopHelpCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.EnsureProfileAsync(gambler, ctx);
 
         await botInstance.SendChatMessageAsync(
@@ -130,7 +112,7 @@ public class ShopSetDifficultyCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("betstr", out var betstr))
         {
@@ -169,16 +151,16 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 5)
                 return $"Beta profile format error. Expected 5 parameters, but found {parts.Length}.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[1], out var weight) || weight <= 0)
+            if (!parts[1].TryParseDouble(out var weight) || weight <= 0)
                 return $"volatility weight value '{parts[1]}' is not valid, value must be a number greater than 0.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[2], out var maxWin) || maxWin <= 1.0)
+            if (!parts[2].TryParseDouble(out var maxWin) || maxWin <= 1.0)
                 return $"Max Win value '{parts[2]}' is not valid, value must be a number greater than 1.0x.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[3], out var lossRate) || lossRate < 0 || lossRate >= 1.0)
+            if (!parts[3].TryParseDouble(out var lossRate) || lossRate < 0 || lossRate >= 1.0)
                 return $"loss rate percentage '{parts[3]}' is not valid, value must be between 0.0 and 1.0.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[4], out var targetEv) || targetEv <= 0)
+            if (!parts[4].TryParseDouble(out var targetEv) || targetEv <= 0)
                 return $"target EV calculation setup value '{parts[4]}' is not valid, value must be a number greater than 0.";
 
             if (maxWin > 10000)
@@ -198,13 +180,13 @@ public class ShopSetDifficultyCommand : ICommand
             if (parts.Length != 4)
                 return $"Gamma profile format error. Expected 4 parameters, but found {parts.Length}.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[1], out var weight) || weight <= 0)
+            if (!parts[1].TryParseDouble(out var weight) || weight <= 0)
                 return $"inverse risk weight value '{parts[1]}' is not valid, value must be a number greater than 0.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[2], out var lossRate) || lossRate < 0 || lossRate >= 1.0)
+            if (!parts[2].TryParseDouble(out var lossRate) || lossRate < 0 || lossRate >= 1.0)
                 return $"loss rate percentage '{parts[2]}' is not valid, value must be between 0.0 and 1.0.";
 
-            if (!ShopCommandHelpers.TryParseDouble(parts[3], out var targetEv) || targetEv <= 0)
+            if (!parts[3].TryParseDouble(out var targetEv) || targetEv <= 0)
                 return $"target EV calculation setup value '{parts[3]}' is not valid, value must be a number greater than 0.";
 
             if (targetEv > 1.0)
@@ -243,7 +225,7 @@ public class ShopListCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("choice", out var choice))
         {
@@ -293,9 +275,9 @@ public class ShopSellCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
-        if (!arguments.TryGetValue("id", out var id) || !ShopCommandHelpers.TryParseInt(id.Value, out var item))
+        if (!arguments.TryGetValue("id", out var id) || !id.Value.TryParseInt(out var item))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, need a valid item ID of the item you want to sell. !sell <id>", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -326,7 +308,7 @@ public class BegCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessBegAsync(gambler, ctx);
     }
 }
@@ -352,7 +334,7 @@ public class StopBegCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessStopBegAsync(gambler, ctx);
     }
 }
@@ -379,7 +361,7 @@ public class LoanCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("receiver", out var receiver) || !arguments.TryGetValue("amount", out var amount))
         {
@@ -387,13 +369,13 @@ public class LoanCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseInt(receiver.Value, out var recipientKfId))
+        if (!receiver.Value.TryParseInt(out var recipientKfId))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid user ID.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var loanAmount))
+        if (!amount.Value.TryParseDecimal(out var loanAmount))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid loan amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -424,7 +406,7 @@ public class RepaymentCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("receiver", out var receiver) || !arguments.TryGetValue("amount", out var amount))
         {
@@ -432,13 +414,13 @@ public class RepaymentCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseInt(receiver.Value, out var lenderKfId))
+        if (!receiver.Value.TryParseInt(out var lenderKfId))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid user ID.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var amountToPay))
+        if (!amount.Value.TryParseDecimal(out var amountToPay))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid repayment amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -474,7 +456,7 @@ public class ShopSmashableCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("num", out var num))
         {
@@ -482,7 +464,7 @@ public class ShopSmashableCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseInt(num.Value, out var smashable) || smashable < 1 || smashable > 3)
+        if (!num.Value.TryParseInt(out var smashable) || smashable < 1 || smashable > 3)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid smashable pick, must pick 1, 2, or 3.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -514,7 +496,7 @@ public class PayTaxesCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("amount", out var amount))
         {
@@ -531,7 +513,7 @@ public class PayTaxesCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var amountVal))
+        if (!amount.Value.TryParseDecimal(out var amountVal))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid tax payment amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -567,7 +549,7 @@ public class ShopInvestmentsCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("num", out var num))
         {
@@ -575,7 +557,7 @@ public class ShopInvestmentsCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseInt(num.Value, out var item) || item < 1 || item > 3)
+        if (!num.Value.TryParseInt(out var item) || item < 1 || item > 3)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid pick, must pick 1, 2, or 3.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -584,7 +566,7 @@ public class ShopInvestmentsCommand : ICommand
         decimal? investment = null;
         if (arguments.TryGetValue("amount", out var amount))
         {
-            if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var parsedAmount))
+            if (!amount.Value.TryParseDecimal(out var parsedAmount))
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid investment amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -617,7 +599,7 @@ public class ShopUpdateGamblerCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.UpdateGamblerAsync(gambler, ctx);
     }
 }
@@ -648,7 +630,7 @@ public class ShopShoeCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("num", out var num))
         {
@@ -656,7 +638,7 @@ public class ShopShoeCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseInt(num.Value, out var shoe) || shoe < 1 || shoe > 3)
+        if (!num.Value.TryParseInt(out var shoe) || shoe < 1 || shoe > 3)
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid shoe pick, must pick 1, 2, or 3.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -694,7 +676,7 @@ public class ShopCaseCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (arguments.TryGetValue("open", out var open) && open.Success)
             await shop.ProcessCaseOpeningAsync(gambler, ctx);
@@ -730,9 +712,9 @@ public class ShopEquipCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
-        if (!arguments.TryGetValue("id", out var id) || !ShopCommandHelpers.TryParseInt(id.Value, out var skinId))
+        if (!arguments.TryGetValue("id", out var id) || !id.Value.TryParseInt(out var skinId))
         {
             await shop.PrintSkinsAsync(gambler, ctx);
             return;
@@ -765,7 +747,7 @@ public class ShopStakeCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("amount", out var amount))
         {
@@ -775,7 +757,7 @@ public class ShopStakeCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var stakeAmount))
+        if (!amount.Value.TryParseDecimal(out var stakeAmount))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid stake amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -814,7 +796,7 @@ public class ShopUnstakeCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         var containsId = arguments.TryGetValue("id", out var id);
         var containsAmount = arguments.TryGetValue("amount", out var amount);
@@ -831,7 +813,7 @@ public class ShopUnstakeCommand : ICommand
         int? unstakeId = null;
         if (containsId)
         {
-            if (!ShopCommandHelpers.TryParseInt(id!.Value, out var parsedId))
+            if (!id!.Value.TryParseInt(out var parsedId))
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid stake ID.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -843,7 +825,7 @@ public class ShopUnstakeCommand : ICommand
         decimal? amountUnstake = null;
         if (containsAmount)
         {
-            if (!ShopCommandHelpers.TryParseDecimal(amount!.Value, out var parsedAmount))
+            if (!amount!.Value.TryParseDecimal(out var parsedAmount))
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid unstake amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -877,7 +859,7 @@ public class SmashCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessSmashAsync(gambler, ctx);
     }
 }
@@ -902,7 +884,7 @@ public class SponsorShipCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessSponsorshipAsync(gambler, ctx);
     }
 }
@@ -927,7 +909,7 @@ public class SponsorShipBonusCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessSponsorBonusAsync(gambler, ctx);
     }
 }
@@ -952,7 +934,7 @@ public class EndSponsorShipCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessSponsorshipEndAsync(gambler, ctx);
     }
 }
@@ -978,7 +960,7 @@ public class PsychosisCheckCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.CheckPsychosisAsync(gambler, ctx);
     }
 }
@@ -1004,7 +986,7 @@ public class ShopRehabCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessRehabAsync(gambler, arguments.TryGetValue("confirm", out _), ctx);
     }
 }
@@ -1039,7 +1021,7 @@ public class ShopDrugsCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (arguments.TryGetValue("relapse", out _))
         {
@@ -1058,7 +1040,7 @@ public class ShopDrugsCommand : ICommand
 
         if (arguments.TryGetValue("num", out var num))
         {
-            if (!ShopCommandHelpers.TryParseInt(num.Value, out var drug))
+            if (!num.Value.TryParseInt(out var drug))
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid drug choice.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -1078,7 +1060,7 @@ public class ShopDrugsCommand : ICommand
                 return;
             }
 
-            if (!ShopCommandHelpers.TryParseDecimal(amountArg.Value, out var amount) || amount < 1)
+            if (!amountArg.Value.TryParseDecimal(out var amount) || amount < 1)
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, you have to spend money to buy drugs.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -1112,7 +1094,7 @@ public class ShopDrugsCommand : ICommand
                     return;
                 }
 
-                if (!ShopCommandHelpers.TryParseDecimal(amountArg.Value, out amount))
+                if (!amountArg.Value.TryParseDecimal(out amount))
                 {
                     await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid drug amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                     return;
@@ -1169,11 +1151,11 @@ public class ShopCarCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (arguments.TryGetValue("num", out var num))
         {
-            if (!ShopCommandHelpers.TryParseInt(num.Value, out var carIndex))
+            if (!num.Value.TryParseInt(out var carIndex))
             {
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid car choice, must pick 1, 2, 3, or 4 (civic, audi, bentley, bmw).", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
@@ -1251,7 +1233,7 @@ public class ShopDepositCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
 
         if (!arguments.TryGetValue("amount", out var amount))
         {
@@ -1259,7 +1241,7 @@ public class ShopDepositCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var depo))
+        if (!amount.Value.TryParseDecimal(out var depo))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid deposit amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -1293,7 +1275,7 @@ public class ShopCarJobCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessWorkJobAsync(gambler, ctx);
     }
 }
@@ -1320,7 +1302,7 @@ public class ShopWithdrawCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var shop = botInstance.BotServices.KasinoShop!;
-        var gambler = await ShopCommandHelpers.GetGamblerAsync(user, ctx);
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         var minWithdraw = await shop.GetMinimumWithdrawAsync(ctx);
 
         if (!arguments.TryGetValue("amount", out var amount))
@@ -1336,7 +1318,7 @@ public class ShopWithdrawCommand : ICommand
             return;
         }
 
-        if (!ShopCommandHelpers.TryParseDecimal(amount.Value, out var withdraw))
+        if (!amount.Value.TryParseDecimal(out var withdraw))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid withdraw amount.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -1475,7 +1457,7 @@ public class KeypadCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
-        if (!arguments.TryGetValue("num", out var num) || !ShopCommandHelpers.TryParseDecimal(num.Value, out var number))
+        if (!arguments.TryGetValue("num", out var num) || !num.Value.TryParseDecimal(out var number))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid keypad value.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;

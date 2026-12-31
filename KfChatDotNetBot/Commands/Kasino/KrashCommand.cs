@@ -49,10 +49,7 @@ public class KrashBetCommand : ICommand
         {
             await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
         }
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         
         if (botInstance.BotServices.KasinoKrash == null)
         {

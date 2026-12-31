@@ -330,9 +330,7 @@ public class RapBattleCommand : ICommand
             return;
         }
 
-        var challengerGambler = await Money.GetGamblerEntityAsync(challenger.Id, ct: ctx);
-        if (challengerGambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {challenger.KfUsername}");
+        var challengerGambler = await challenger.GetGamblerAsync(ct: ctx);
         if (challengerGambler.Balance < bet)
         {
             await botInstance.SendChatMessageAsync(

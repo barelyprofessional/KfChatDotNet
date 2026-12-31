@@ -2,6 +2,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Services;
 
 namespace KfChatDotNetBot.Extensions;
 
@@ -180,5 +181,20 @@ public static class Extensions
         }
         table += "[/table]";
         return table;
+    }
+
+    public static bool TryParseInt(this string s, out int result) =>
+        int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out result);
+
+    public static bool TryParseDecimal(this string s, out decimal result) =>
+        decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out result);
+
+    public static bool TryParseDouble(this string s, out double result) =>
+        double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
+
+    public static async Task<GamblerDbModel> GetGamblerAsync(this UserDbModel user, bool createIfNoneExists = true, CancellationToken ct = default)
+    {
+        var gambler = await Money.GetGamblerEntityAsync(user.Id, createIfNoneExists, ct);
+        return gambler ?? throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
     }
 }

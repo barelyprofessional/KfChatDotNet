@@ -86,9 +86,7 @@ public class KenoCommand : ICommand
         var numbers = !arguments.TryGetValue("numbers", out var userNumbers)
             ? 10
             : Convert.ToInt32(userNumbers.Value); //if user just enters !keno <wager>
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(

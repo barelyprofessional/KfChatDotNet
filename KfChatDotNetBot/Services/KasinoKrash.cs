@@ -105,7 +105,7 @@ public class KasinoKrash : IDisposable
         TheGame.Bets.RemoveAt(index);
         await SaveKrashState(TheGame);
 
-        var freshBalance = (await Money.GetGamblerEntityAsync(krashBet.Gambler.User.Id, ct: _ct))!.Balance;
+        var freshBalance = (await krashBet.Gambler.User.GetGamblerAsync(ct: _ct)).Balance;
         if (freshBalance < krashBet.Wager)
         {
             if (freshBalance < 1)
@@ -238,7 +238,7 @@ public class KasinoKrash : IDisposable
         {
             var bet = TheGame.Bets[0];
             TheGame.Bets.RemoveAt(0);
-            var freshBalance = (await Money.GetGamblerEntityAsync(bet.Gambler.User.Id, ct: _ct))!.Balance;
+            var freshBalance = (await bet.Gambler.User.GetGamblerAsync(ct: _ct)).Balance;
             if (freshBalance < bet.Wager)
             {
                 if (freshBalance < 1)

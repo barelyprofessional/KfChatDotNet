@@ -69,9 +69,7 @@ public class MinesCommand : ICommand
             return;
         }
         
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         KasinoMines = new KasinoMines(botInstance, gambler.Id);
         if (message.Message.Contains("clear"))
         {

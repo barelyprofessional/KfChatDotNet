@@ -64,9 +64,7 @@ public class LimboCommand : ICommand
             return;
         }
         var wager = Convert.ToDecimal(amount.Value, CultureInfo.InvariantCulture);
-        var gambler = await Money.GetGamblerEntityAsync(user.Id, ct: ctx);
-        if (gambler == null)
-            throw new InvalidOperationException($"Caught a null when retrieving gambler for {user.KfUsername}");
+        var gambler = await user.GetGamblerAsync(ct: ctx);
         if (gambler.Balance < wager)
         {
             await botInstance.SendChatMessageAsync(
