@@ -104,23 +104,16 @@ public partial class KasinoShop
         await using var db = new ApplicationDbContext();
         var settings = await LoadSettingsAsync(ct);
 
-        var recipientProfile = await db.KasinoShopProfiles.FirstOrDefaultAsync(p => p.UserId == recipient.User.Id, ct);
-        if (recipientProfile != null)
-        {
-            recipientProfile.StateData.StatTracker.TotalDeposited += amount;
-        }
+        var recipientProfile = await LoadOrCreateProfileAsync(db, recipient, settings, ct);
+        recipientProfile.StateData.StatTracker.TotalDeposited += amount;
 
-        var senderProfile = await db.KasinoShopProfiles.FirstOrDefaultAsync(p => p.UserId == sender.User.Id, ct);
-        if (senderProfile != null)
-        {
-            senderProfile.StateData.StatTracker.TotalWithdrawn += amount;
-            senderProfile.StateData.KreditScore += amount * settings.JuicerKreditRatio;
-        }
+        var senderProfile = sender.User.Id == recipient.User.Id
+            ? recipientProfile
+            : await LoadOrCreateProfileAsync(db, sender, settings, ct);
+        senderProfile.StateData.StatTracker.TotalWithdrawn += amount;
+        senderProfile.StateData.KreditScore += amount * settings.JuicerKreditRatio;
 
-        if (recipientProfile != null || senderProfile != null)
-        {
-            await db.SaveChangesAsync(ct);
-        }
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task RecordLossbackAsync(GamblerDbModel gambler, decimal amount, CancellationToken ct = default)

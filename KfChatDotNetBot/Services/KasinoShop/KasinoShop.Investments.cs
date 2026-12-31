@@ -261,6 +261,12 @@ public partial class KasinoShop
         var now = DateTimeOffset.UtcNow;
         var name = gambler.User.FormatUsername();
 
+        if (!unstakeAll && amount is <= 0)
+        {
+            await SendChatAsync($"{name}, unstake amount must be greater than zero.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
+
         var stakes = profile.Assets
             .Where(a => a.AssetType == AssetType.Investment &&
                         a.Investment?.InvestmentType == InvestmentType.Stake &&
@@ -428,7 +434,14 @@ public partial class KasinoShop
         }
 
         var now = DateTimeOffset.UtcNow;
-        var (skinAsset, tag) = GenerateCaseSkin(db, profile.Id, gambler, settings, now);
+        var generated = GenerateCaseSkin(db, profile.Id, gambler, settings, now);
+        if (generated == null)
+        {
+            await SendChatAsync($"{name}, cases are currently unavailable (no skins configured).", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
+
+        var (skinAsset, tag) = generated.Value;
         profile.KryptoBalance -= settings.CasePrice;
         await db.SaveChangesAsync(ct);
 
@@ -569,13 +582,16 @@ public partial class KasinoShop
         return asset;
     }
 
-    private static (KasinoShopProfileAssetDbModel Asset, string Tag) GenerateCaseSkin(
+    private static (KasinoShopProfileAssetDbModel Asset, string Tag)? GenerateCaseSkin(
         ApplicationDbContext db,
         int profileId,
         GamblerDbModel gambler,
         ShopSettingsSnapshot settings,
         DateTimeOffset now)
     {
+        if (settings.CsSkinObjects.Count == 0)
+            return null;
+
         var roll = Money.GetRandomDouble(gambler);
         var target = settings.CaseOdds.Count > 0 ? settings.CasePrice * settings.CaseOdds[0].Worth : settings.CsSkinMinBaseValue;
         foreach (var odds in settings.CaseOdds)
@@ -593,6 +609,9 @@ public partial class KasinoShop
             .OrderBy(s => Math.Abs(s.value - target))
             .Take(Math.Max(1, settings.CaseVariety))
             .ToList();
+
+        if (candidates.Count == 0 || settings.CsSkinObjects.Count == 0)
+            return null;
 
         var chosen = candidates[Money.GetRandomNumber(gambler, 0, candidates.Count - 1)];
         var obj = settings.CsSkinObjects[Money.GetRandomNumber(gambler, 0, settings.CsSkinObjects.Count - 1)];

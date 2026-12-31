@@ -897,7 +897,7 @@ public class SponsorShipCommand : ICommand
         new Regex(@"^shop sponsorship$", RegexOptions.IgnoreCase)
     ];
 
-    public string? HelpText => "!shop sponsorship to apply for or view your Kasino sponsorship.";
+    public string? HelpText => "!shop sponsorship to opt in to a Kasino sponsorship.";
     public UserRight RequiredRight => UserRight.Loser;
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
@@ -1073,8 +1073,7 @@ public class ShopDrugsCommand : ICommand
 
             if (drug == 1)
             {
-                var crackPrice = await shop.GetCurrentCrackPriceAsync(gambler, ctx);
-                await shop.ProcessDrugUseAsync(gambler, drug, crackPrice, ctx);
+                await shop.ProcessDrugUseAsync(gambler, drug, amount: null, ctx);
                 return;
             }
 
@@ -1107,8 +1106,8 @@ public class ShopDrugsCommand : ICommand
 
             if (ch == "crack")
             {
-                drug = 1;
-                amount = await shop.GetCurrentCrackPriceAsync(gambler, ctx);
+                await shop.ProcessDrugUseAsync(gambler, drugType: 1, amount: null, ctx);
+                return;
             }
             else
             {

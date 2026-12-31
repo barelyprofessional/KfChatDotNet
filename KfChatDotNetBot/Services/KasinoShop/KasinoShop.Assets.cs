@@ -78,7 +78,8 @@ public partial class KasinoShop
             foreach (var old in excess)
             {
                 asset.ValueChangeReports.Remove(old);
-                if (old.Id != 0) db.KasinoShopAssetValueChanges.Remove(old);
+                if (old.Id == 0) db.Entry(old).State = EntityState.Detached;
+                else db.KasinoShopAssetValueChanges.Remove(old);
             }
         }
     }
@@ -158,7 +159,8 @@ public partial class KasinoShop
         foreach (var old in excess)
         {
             asset.ValueChangeReports.Remove(old);
-            if (old.Id != 0) db.KasinoShopAssetValueChanges.Remove(old);
+            if (old.Id == 0) db.Entry(old).State = EntityState.Detached;
+            else db.KasinoShopAssetValueChanges.Remove(old);
         }
     }
 
@@ -252,7 +254,9 @@ public partial class KasinoShop
         var ordered = profile.Assets.OrderByDescending(a => a.CurrentValue).ToList();
         if (ordered.Count == 0)
         {
-            await SendChatAsync($"{gambler.User.FormatUsername()}, you don't have any assets.[br]{soberChip}.", autoDeleteAfter: TimeSpan.FromSeconds(60));
+            await SendChatAsync(
+                $"{gambler.User.FormatUsername()}, you don't have any assets.{(string.IsNullOrEmpty(soberChip) ? "" : $"{soberChip}.")}",
+                autoDeleteAfter: TimeSpan.FromSeconds(60));
             return;
         }
 
