@@ -364,7 +364,6 @@ public class KasinoShop
             await PrintRelapseOffer(gambler);
             return;
         }
-        int cc = Gambler_Profiles[gambler.User.KfId].CrackCounter;
         List<string> drugs = new();
         var crackPrice = GetCurrentCrackPrice(gambler);
         drugs.Add($"1. Crack: {await crackPrice.FormatKasinoCurrencyAsync()} per dose");
@@ -372,6 +371,12 @@ public class KasinoShop
         if (Gambler_Profiles[gambler.User.KfId].FloorNugs > 0)
         {
             drugs.Add($"3. Floor Nugs: {Gambler_Profiles[gambler.User.KfId].FloorNugs}");
+        }
+
+        var profile = Gambler_Profiles[gambler.User.KfId];
+        if (profile.IsInWithdrawal)
+        {
+            drugs.Add($"You're in withdrawal, -{profile.WithdrawalStrength * 100:0.#}% win rate. Smoke again or stay clean for {FormatTimeLeft(profile.RecoveredAt)}.");
         }
 
         await BotInstance.SendChatMessageAsync(
@@ -1710,15 +1715,9 @@ public class KasinoShop
                 if (IsPsychotic) //replaces the normal crack and weed effects
                     return BotInstance.BotServices.KasinoShop!.DefaultHouseEdgeModifier + (PsychosisHigh ? PsychosisStrength : -PsychosisStrength);
                 decimal drugs = 0;
-                decimal high = 0.05m * Math.Min(CrackHighDoses, MaxCrackStack);
-                if (IsCracked) drugs = high;
-                else if (IsInWithdrawal) drugs = high - 0.06m * CrackDoses;
-
-                if (IsWeeded)
-                {
-                    if (drugs < 0) drugs /= 2; //weed takes the edge off withdrawal
-                    else drugs += 0.01m;
-                }
+                if (IsCracked) drugs = 0.05m * Math.Min(CrackHighDoses, MaxCrackStack);
+                else if (IsInWithdrawal) drugs = -WithdrawalStrength;
+                if (IsWeeded && !IsInWithdrawal) drugs += 0.01m;
 
                 drugs += SkinBonus(SkinBuff.WinRate);
                 
@@ -1789,14 +1788,12 @@ public class KasinoShop
         public ShoeMarket shMarket;
         public DateTime LoanableUntil = DateTime.MinValue;
         public DateTime CrackedUntil = DateTime.MinValue;
-        public DateTime WithdrawalUntil = DateTime.MinValue;
         public DateTime WeededUntil = DateTime.MinValue;
-        public int CrackDoses = 0;
         public int CrackHighDoses = 0;
         [JsonIgnore] public bool IsCracked => DateTime.UtcNow < CrackedUntil;
-        [JsonIgnore] public bool IsInWithdrawal => !IsCracked && DateTime.UtcNow < WithdrawalUntil;
+        [JsonIgnore] public bool IsInWithdrawal => !IsCracked && !IsPsychotic && CrackTolerance > 0; //until they smoke again or their tolerance is back to 0
+        [JsonIgnore] public decimal WithdrawalStrength => Math.Min(MaxWithdrawal, CrackTolerance * WithdrawalPerTolerance) * (IsWeeded ? 0.5m : 1); //weed takes the edge off
         [JsonIgnore] public bool IsWeeded => DateTime.UtcNow < WeededUntil;
-        [JsonIgnore] public int CrackCounter => DateTime.UtcNow < WithdrawalUntil ? CrackDoses : 0;
         public decimal KreditScore;
         public StatTracker Tracker;
         public DateTime RehabUntil = DateTime.MinValue;
@@ -1965,10 +1962,8 @@ public class KasinoShop
             bool wasPsychotic = IsPsychotic;
             if (!wasPsychotic) PsychosisSince = DateTime.MinValue; //it wore off, so this dose shouldn't bring the old one back
             SavedTolerance = CrackTolerance + 1; //has to be before LastSmokedCrack changes
-            CrackDoses = CrackCounter + 1; //CrackCounter is 0 again once withdrawal is over
             CrackHighDoses = stacking ? CrackHighDoses + 1 : 1;
             CrackedUntil = (stacking ? CrackedUntil : now) + TimeSpan.FromMinutes(2);
-            WithdrawalUntil = CrackedUntil + TimeSpan.FromSeconds(500 * CrackDoses);
             LastSmokedCrack = now;
 
             if (wasPsychotic) return false;
@@ -2019,10 +2014,8 @@ public class KasinoShop
         {
             RehabUntil = DateTime.UtcNow + RehabLength; //has to be first, it depends on their tolerance
             RehabStarted = DateTime.UtcNow;
-            CrackDoses = 0;
             CrackHighDoses = 0;
             CrackedUntil = DateTime.MinValue;
-            WithdrawalUntil = DateTime.MinValue;
             PsychosisSince = DateTime.MinValue; //cleared right away, but has to be after RehabLength because being psychotic makes the stay longer
             WeededUntil = DateTime.MinValue;
         }
@@ -2809,6 +2802,8 @@ public class KasinoShop
     };
     public static readonly decimal CrackPrice = 10000m;
     public static readonly int MaxCrackStack = 2;
+    public static readonly decimal WithdrawalPerTolerance = 0.03m; //win rate lost for every point of tolerance when they aren't high
+    public static readonly decimal MaxWithdrawal = 0.3m;
     public static readonly (decimal xp, decimal bonus)[] SponsorLevels = //1 xp for every 1 KKK wagered while sponsored
     [
         (0, 1_000),
@@ -3219,6 +3214,3 @@ public enum Rigging
     Dial,
     Electromagnet
 }
-
-
-
