@@ -113,10 +113,10 @@ public class KenoCommand : ICommand
             return;
         }
         //KasinoShop stuff -------------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         //------------------------------------------------------------------------------------------
         var payoutMultipliersHigh =
@@ -200,10 +200,9 @@ public class KenoCommand : ICommand
                 $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost {await wager.FormatKasinoCurrencyAsync()}[/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
             botInstance.ScheduleMessageAutoDelete(_kenoTable ?? throw new Exception("Cannot clean up _kenoTable as it's null"), cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Keno, wager, -wager, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.Keno, wager, -wager, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
             return;
@@ -217,10 +216,9 @@ public class KenoCommand : ICommand
             $"{user.FormatUsername()}, you [color={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]won {await win.FormatKasinoCurrencyAsync()} with a {payoutMulti}x multi![/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
         botInstance.ScheduleMessageAutoDelete(_kenoTable ?? throw new Exception("Cannot clean up _kenotable as it's null"), cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Keno, wager, win, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Keno, wager, win, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
     }

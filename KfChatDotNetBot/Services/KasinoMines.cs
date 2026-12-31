@@ -350,10 +350,10 @@ public class KasinoMines
         var net = payout - game.Wager;
         var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, net, WagerGame.Mines);
         //---------------------------------------------------------------------------------------
-        if (_kfChatBot.BotServices.KasinoShop != null)
+        var shop = _kfChatBot.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
-            await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+            await shop.RecordWagerAsync(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
         }
         //---------------------------------------------------------------------------------------
 
@@ -455,10 +455,10 @@ public class KasinoMines
             await game.ResetMessage(msg);
         }
         //KasinoShop stuff -------------------------------------------------------------------------
-        if (_kfChatBot.BotServices.KasinoShop != null)
+        var shop = _kfChatBot.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
-            HOUSE_EDGE += _kfChatBot.BotServices.KasinoShop.Gambler_Profiles[gambler.User.KfId].GetHouseEdgeModifier(game.Wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, game.Wager);
         }
         //------------------------------------------------------------------------------------------
         List<(int r, int c)> bets = new();
@@ -526,10 +526,9 @@ public class KasinoMines
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
                 //---------------------------------------------------------------------------------------
-                if (_kfChatBot.BotServices.KasinoShop != null)
+                if (shop != null)
                 {
-                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                    await shop.RecordWagerAsync(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
                 }
                 //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());
@@ -547,10 +546,9 @@ public class KasinoMines
                 var newBalance = await Money.NewWagerAsync(game.Creator.Id, game.Wager, -game.Wager, WagerGame.Mines);
                 var net = -game.Wager;
                 //---------------------------------------------------------------------------------------
-                if (_kfChatBot.BotServices.KasinoShop != null)
+                if (shop != null)
                 {
-                    await GlobalShopFunctions.CheckProfile(_kfChatBot, game.Creator.User, game.Creator);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
+                    await shop.RecordWagerAsync(game.Creator, WagerGame.Mines, game.Wager, net, newBalance);
                 }
                 //---------------------------------------------------------------------------------------
                 await _kfChatBot.KfClient.EditMessageAsync(msg.ChatMessageUuid!, game.ToString());   

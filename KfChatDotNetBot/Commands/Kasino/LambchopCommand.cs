@@ -128,10 +128,10 @@ public class LambchopCommand : ICommand
         List<string> hazards = Enumerable.Repeat(FORREST_TILE, FIELD_LENGTH / 2).ToList();
         hazards.AddRange(Enumerable.Repeat(DESERT_TILE, FIELD_LENGTH / 2));
         //KasinoShop stuff
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            _houseEdge += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            _houseEdge += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         // calculate death tile, death tile = -1 means no death tile
         int deathTile = CalculateDeathTile(targetTile, gambler, _houseEdge);
@@ -299,10 +299,9 @@ public class LambchopCommand : ICommand
             lambchopResultMessage = $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON[/COLOR][/B]" +
                                     $" | Multi {multi} | Balance {await newBalance.FormatKasinoCurrencyAsync()}";
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.LambChop, wager, lambchopPayout, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.LambChop, wager, lambchopPayout, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
         }
@@ -312,10 +311,9 @@ public class LambchopCommand : ICommand
             lambchopResultMessage = $"{user.FormatUsername()}, you [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST[/COLOR][/B]" +
                                     $", better luck next time | Balance {await newBalance.FormatKasinoCurrencyAsync()}";
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.LambChop, wager, -wager, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.LambChop, wager, -wager, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
         }

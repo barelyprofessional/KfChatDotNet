@@ -159,10 +159,10 @@ public class BlackjackCommand : ICommand
         // Deal initial hands
         //KasinoShop stuff
         decimal rigging = 0;
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            rigging = botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            rigging = await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         var deck = BlackjackHelper.CreateRiggedDeck(gambler, rigging);
         var playerHand = new List<Card> { deck[0], deck[2] };
@@ -551,10 +551,10 @@ public class BlackjackCommand : ICommand
                 user, results, gameState.DealerHand, dealerValue,
                 totalEffect, newBalance, isSplitGame, colors.Green, colors.Red), autoDeleteAfter: cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Blackjack, wager.WagerAmount, totalEffect, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Blackjack, wager.WagerAmount, totalEffect, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
     }
@@ -569,10 +569,10 @@ public class BlackjackCommand : ICommand
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()}, your blackjack game timed out and you forfeited {await wager.WagerAmount.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Blackjack, wager.WagerAmount, -wager.WagerAmount, gambler.Balance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Blackjack, wager.WagerAmount, -wager.WagerAmount, gambler.Balance, ctx);
         }
         //---------------------------------------------------------------------------------------
     }

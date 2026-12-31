@@ -82,10 +82,10 @@ public class GuessWhatNumberCommand : ICommand
         }
         
         //KasinoShop stuff
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
 
         //decide if they win first, then think of a number that matches. a win gives back 9.8x, so 0.98 is the normal 1 in 10
@@ -105,10 +105,9 @@ public class GuessWhatNumberCommand : ICommand
             var effect = wager * 8.8m;
             newBalance = await Money.NewWagerAsync(gambler.Id, wager, effect, WagerGame.GuessWhatNumber, ct: ctx);
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.GuessWhatNumber, wager, effect, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.GuessWhatNumber, wager, effect, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
             await botInstance.ReplyToUser(message,
@@ -120,10 +119,9 @@ public class GuessWhatNumberCommand : ICommand
         await botInstance.ReplyToUser(message,
             $"{user.FormatUsername()}, [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]wrong![/color] I was thinking of {answer}. Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.GuessWhatNumber, wager, -wager, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.GuessWhatNumber, wager, -wager, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
     }

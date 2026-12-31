@@ -118,10 +118,10 @@ public class KasinoRain : IDisposable
                 await Money.ModifyBalanceAsync(gambler.Id, payout, TransactionSourceEventType.Rain,
                     "Payout from rain event", creator.Id, _ct);
                 //KasinoShop stuff -------------------------------------------------------------------------
-                if (_kfChatBot.BotServices.KasinoShop != null)
+                var shop = _kfChatBot.BotServices.KasinoShop;
+                if (shop != null)
                 {
-                    await GlobalShopFunctions.CheckProfile(_kfChatBot, gambler.User, gambler);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessJuicerOrRainTracking(creator, gambler, payout);
+                    await shop.RecordTransferAsync(creator, gambler, payout, _ct);
                 }
                 //-----------------------------------------------------------------------------------------
             }

@@ -81,11 +81,10 @@ public class CecilCommand : ICommand
         }
 
 
-        bool shopActive = botInstance.BotServices.KasinoShop != null;
-        if (shopActive)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop!.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
 
         HOUSE_EDGE = Math.Max(HOUSE_EDGE, 0.001m);
@@ -105,10 +104,12 @@ public class CecilCommand : ICommand
             }
         }
 
-        if (!customDiff && shopActive &&
-            botInstance.BotServices.KasinoShop!.Gambler_Profiles[user.KfId].Difficulty != "")
+        string? shopDiff = !customDiff && shop != null
+            ? await shop.GetDifficultyAsync(gambler, ctx)
+            : null;
+        if (!string.IsNullOrEmpty(shopDiff))
         {
-            var skew = Skew.FromToken(botInstance.BotServices.KasinoShop!.Gambler_Profiles[user.KfId].Difficulty);
+            var skew = Skew.FromToken(shopDiff);
             result = Cecil.Consult(RigToRtp(skew, (double)HOUSE_EDGE));
         }
         else if (!arguments.TryGetValue("maxwin", out var maxWin))
@@ -135,10 +136,9 @@ public class CecilCommand : ICommand
         var net = payout - wager;
         var newBalance = await Money.NewWagerAsync(gambler.Id, wager, net, WagerGame.Cecil, ct: ctx);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Cecil, wager, net, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Cecil, wager, net, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
         var colors =

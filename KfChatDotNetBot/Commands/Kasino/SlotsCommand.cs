@@ -100,10 +100,10 @@ public class SlotsCommand : ICommand
             return;
         }
         //KasinoShop stuff -------------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager*spins);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager*spins, ctx);
         }
         //------------------------------------------------------------------------------------------
         char rigged = '0';
@@ -158,10 +158,9 @@ public class SlotsCommand : ICommand
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()} you [color={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]lost[/color] {await totalWager.FormatKasinoCurrencyAsync()} with {spins} spins. Current balance: {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: TimeSpan.FromSeconds(30));
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Slots, wager*spins, -wager*spins, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.Slots, wager*spins, -wager*spins, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
             return;
@@ -170,15 +169,15 @@ public class SlotsCommand : ICommand
         decimal rawWinnings = winnings;
         
         winnings -= wager*spins;
+        decimal netEffect = winnings;
         bool netwin = winnings > 0;
         string winstr = netwin ? "" : "-";
         newBalance = await Money.NewWagerAsync(gambler.Id, wager*spins, winnings, WagerGame.Slots, ct: ctx);
         winnings = Math.Abs(winnings);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Slots, wager*spins, winnings, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Slots, wager*spins, netEffect, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
         await Task.Delay(TimeSpan.FromSeconds(spins * 2), ctx);

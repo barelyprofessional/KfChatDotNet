@@ -104,10 +104,10 @@ public class Keno2Command : ICommand
             return;
         }
         //Kasino Shop Stuff
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         HOUSE_EDGE = Math.Max(HOUSE_EDGE, 0.001m);
         var payouts = KenoPayouts.GetRow(difficulty, picks);
@@ -197,10 +197,9 @@ public class Keno2Command : ICommand
             $"{user.FormatUsername()}, you {outcome}. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
         botInstance.ScheduleMessageAutoDelete(msg, cleanupDelay);
 
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Keno2, wager, net, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Keno2, wager, net, newBalance, ctx);
         }
     }
 

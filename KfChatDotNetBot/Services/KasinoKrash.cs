@@ -122,11 +122,11 @@ public class KasinoKrash : IDisposable
         var green = await SettingsProvider.GetValueAsync(BuiltIn.Keys.KiwiFarmsGreenColor);
         await _kfChatBot.SendChatMessageAsync(
             $"{krashBet.Gambler.User.FormatUsername()}, you [color={green.Value}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()} by cashing out the krash at {multi:N2}x!", autoDeleteAfter: TimeSpan.FromSeconds(10));
-        if (_kfChatBot.BotServices.KasinoShop != null)
+        var shop = _kfChatBot.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(_kfChatBot, krashBet.Gambler.User, krashBet.Gambler);
-            await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(krashBet.Gambler, WagerGame.Krash, krashBet.Wager,
-                payout, newBalance);
+            await shop.RecordWagerAsync(krashBet.Gambler, WagerGame.Krash, krashBet.Wager,
+                payout, newBalance, _ct);
         }
     }
     
@@ -156,9 +156,10 @@ public class KasinoKrash : IDisposable
     public async Task StartGame(GamblerDbModel creator, decimal wager, decimal multi = -1)
     {
         var roundHouseEdge = HOUSE_EDGE;
-        if (_kfChatBot.BotServices.KasinoShop != null)
+        var shop = _kfChatBot.BotServices.KasinoShop;
+        if (shop != null)
         {
-            roundHouseEdge += _kfChatBot.BotServices.KasinoShop.DefaultHouseEdgeModifier;
+            roundHouseEdge += shop.DefaultHouseEdgeModifier;
         }
         TheGame = new KasinoKrashModel(creator, roundHouseEdge);
         TheGame.Bets.Add(new KrashBet{Gambler = creator, Wager = wager, Multi = multi});
@@ -260,11 +261,11 @@ public class KasinoKrash : IDisposable
                 var newBalance = await Money.NewWagerAsync(bet.Gambler.Id, bet.Wager, payout, WagerGame.Krash, ct: _ct);
                 await _kfChatBot.SendChatMessageAsync(
                     $"{bet.Gambler.User.FormatUsername()}, you [color={green}][b]won[/b][/color] {await payout.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                if (_kfChatBot.BotServices.KasinoShop != null)
+                var shop = _kfChatBot.BotServices.KasinoShop;
+                if (shop != null)
                 {
-                    await GlobalShopFunctions.CheckProfile(_kfChatBot, bet.Gambler.User, bet.Gambler);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
-                        payout, newBalance);
+                    await shop.RecordWagerAsync(bet.Gambler, WagerGame.Krash, bet.Wager,
+                        payout, newBalance, _ct);
                 }
             }
             else
@@ -273,11 +274,11 @@ public class KasinoKrash : IDisposable
                 var newBalance = await Money.NewWagerAsync(bet.Gambler.Id, bet.Wager, -bet.Wager, WagerGame.Krash, ct: _ct);
                 await _kfChatBot.SendChatMessageAsync(
                     $"{bet.Gambler.User.FormatUsername()}, you [color={red}][b]lost[/b][/color] {await bet.Wager.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: TimeSpan.FromSeconds(10));
-                if (_kfChatBot.BotServices.KasinoShop != null)
+                var shop = _kfChatBot.BotServices.KasinoShop;
+                if (shop != null)
                 {
-                    await GlobalShopFunctions.CheckProfile(_kfChatBot, bet.Gambler.User, bet.Gambler);
-                    await _kfChatBot.BotServices.KasinoShop.ProcessWagerTracking(bet.Gambler, WagerGame.Krash, bet.Wager,
-                        -bet.Wager, newBalance);
+                    await shop.RecordWagerAsync(bet.Gambler, WagerGame.Krash, bet.Wager,
+                        -bet.Wager, newBalance, _ct);
                 }
             }
         }

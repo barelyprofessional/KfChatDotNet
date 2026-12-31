@@ -85,10 +85,10 @@ public class LimboCommand : ICommand
         }
         
         //KasinoShop stuff -------------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HOUSE_EDGE += botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HOUSE_EDGE += await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         //------------------------------------------------------------------------------------------
         HOUSE_EDGE = Math.Max(HOUSE_EDGE, 0.001m);
@@ -119,10 +119,9 @@ public class LimboCommand : ICommand
                                                    $"[color={settings[BuiltIn.Keys.KiwiFarmsGreenColor].Value}] won {await win.FormatKasinoCurrencyAsync()}![/color] " +
                                                    $"Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}!", autoDeleteAfter: cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Limbo, wager, win, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.Limbo, wager, win, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
             return;
@@ -138,10 +137,9 @@ public class LimboCommand : ICommand
             $"[b][color={colorToUse}] {casinoNumbers[1]:N2}[/color][/b][br]{user.FormatUsername()}, you [color={settings[BuiltIn.Keys.KiwiFarmsRedColor].Value}]" +
             $"lost {await wager.FormatKasinoCurrencyAsync()}[/color]. Your balance is now: {await newBalance.FormatKasinoCurrencyAsync()}.", autoDeleteAfter: cleanupDelay);
         //Kasino Shop stuff----------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Limbo, wager, -wager, newBalance);
+            await shop.RecordWagerAsync(gambler, WagerGame.Limbo, wager, -wager, newBalance, ctx);
         }
         //---------------------------------------------------------------------------------------
 

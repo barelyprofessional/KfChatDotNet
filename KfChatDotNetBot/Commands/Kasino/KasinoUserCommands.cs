@@ -42,11 +42,11 @@ public class GetBalanceCommand : ICommand
         }
 
 
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
             await botInstance.SendChatMessageAsync(
-                $"{await botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].FormatBalanceAsync()}",
+                $"{await shop.FormatBalanceAsync(gambler, ctx)}",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
         }
     }
@@ -144,11 +144,10 @@ public class SendJuiceCommand : ICommand
             await botInstance.ReplyToUser(message, $"{user.FormatUsername()}, {await amount.FormatKasinoCurrencyAsync()} sent, and announced in the main room so {targetUser.KfUsername} knows about it");
         }
         //KasinoShop stuff --------------------------------------------------------------------------------
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, gambler.User, gambler);
-            await GlobalShopFunctions.CheckProfile(botInstance, targetGambler.User, targetGambler);
-            await botInstance.BotServices.KasinoShop.ProcessJuicerOrRainTracking(gambler, targetGambler, amount);
+            await shop.RecordTransferAsync(gambler, targetGambler, amount, ctx);
         }
         //------------------------------------------------------------------------------------------------
     }
@@ -209,10 +208,10 @@ public class RakebackCommand : ICommand
             ct: ctx);
         await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await rakeback.FormatKasinoCurrencyAsync()} rakeback");
         //kasino shop
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop!.ProcessLossBackTracking(gambler, rakeback);
+            await shop.RecordLossbackAsync(gambler, rakeback, ctx);
         }
     }
 }
@@ -274,10 +273,10 @@ public class LossbackCommand : ICommand
             ct: ctx);
         await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, the hostess has given you {await lossback.FormatKasinoCurrencyAsync()} lossback");
         //kasino shop
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            await botInstance.BotServices.KasinoShop!.ProcessLossBackTracking(gambler, lossback);
+            await shop.RecordLossbackAsync(gambler, lossback, ctx);
         }
     }
 }

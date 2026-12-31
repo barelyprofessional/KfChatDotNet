@@ -81,10 +81,10 @@ public class DiceCommand : ICommand
             return;
         }
         //Kasino Shop
-        if (botInstance.BotServices.KasinoShop != null)
+        var shop = botInstance.BotServices.KasinoShop;
+        if (shop != null)
         {
-            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-            HouseEdge += (double)botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+            HouseEdge += (double)await shop.GetHouseEdgeModifierAsync(gambler, wager, ctx);
         }
         var rolled = Money.GetRandomDouble(gambler);
         var colors =
@@ -107,10 +107,9 @@ public class DiceCommand : ICommand
                 $"{user.FormatUsername()}, you rolled a {rolled * 100:N2} and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsGreenColor].Value}]WON![/COLOR][/B] " +
                 $"You won {await wager.FormatKasinoCurrencyAsync()} and your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Dice, wager, wager, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.Dice, wager, wager, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
         }
@@ -122,10 +121,9 @@ public class DiceCommand : ICommand
                 $"{user.FormatUsername()}, you rolled a {rolled * 100:N2} and [B][COLOR={colors[BuiltIn.Keys.KiwiFarmsRedColor].Value}]LOST![/COLOR][/B] " +
                 $"Your balance is now {await newBalance.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
             //Kasino Shop stuff----------------------------------------------------------------------
-            if (botInstance.BotServices.KasinoShop != null)
+            if (shop != null)
             {
-                await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
-                await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Dice, wager, -wager, newBalance);
+                await shop.RecordWagerAsync(gambler, WagerGame.Dice, wager, -wager, newBalance, ctx);
             }
             //---------------------------------------------------------------------------------------
         }
