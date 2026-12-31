@@ -104,7 +104,7 @@ public class CoinflipCommand : ICommand
 
 
         decimal newBalance;
-        if (rolled > 0.5 + (1 -_houseEdge))
+        if (rolled > 1-_houseEdge/2)
         {
             // won
             var coinflipAnimation = GetCoinFlipAnimationUrl(choiceStr);
