@@ -16,7 +16,7 @@ public partial class KasinoShopService
     private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
     private readonly ChatBot _bot;
-    private readonly CancellationToken _cancellationToken;
+    private readonly CancellationTokenSource _serviceCts;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
     private readonly SemaphoreSlim _dbWriteLock = new(1, 1);
     private readonly object _houseEdgeLock = new();
@@ -27,6 +27,7 @@ public partial class KasinoShopService
     private DateTimeOffset _pollReadyAt = DateTimeOffset.MinValue;
     private Task? _schedulerTask;
     private bool _initialized;
+    private int _stopped;
 
     /// <summary>
     /// Global additive house edge modifier applied across all players (persisted in Redis).
@@ -52,7 +53,7 @@ public partial class KasinoShopService
     public KasinoShopService(ChatBot bot, CancellationToken cancellationToken = default)
     {
         _bot = bot ?? throw new ArgumentNullException(nameof(bot));
-        _cancellationToken = cancellationToken;
+        _serviceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
     }
 
     /// <summary>
@@ -113,13 +114,36 @@ public partial class KasinoShopService
             }
 
             _initialized = true;
-            _schedulerTask = Task.Run(() => RunSchedulerAsync(_cancellationToken), _cancellationToken);
+            _schedulerTask = Task.Run(() => RunSchedulerAsync(_serviceCts.Token), _serviceCts.Token);
             SignalScheduler();
         }
         finally
         {
             _stateLock.Release();
         }
+    }
+
+    public async Task StopAsync()
+    {
+        if (Interlocked.Exchange(ref _stopped, 1) != 0) return;
+
+        _serviceCts.Cancel();
+        SignalScheduler();
+
+        var schedulerTask = _schedulerTask;
+        if (schedulerTask != null)
+        {
+            try
+            {
+                await schedulerTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected during shutdown
+            }
+        }
+
+        _serviceCts.Dispose();
     }
 
     public async Task<decimal> GetMinimumWithdrawAsync(CancellationToken ct = default)

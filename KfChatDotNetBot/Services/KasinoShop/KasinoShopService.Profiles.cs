@@ -64,15 +64,6 @@ public partial class KasinoShopService
         return query;
     }
 
-    private static KasinoShopProfileDbModel NormalizeProfileStateData(KasinoShopProfileDbModel profile)
-    {
-        profile.StateData ??= new KasinoShopProfileStateDataModel();
-        profile.StateData.StatTracker ??= new KasinoShopStatTrackerModel();
-        profile.StateData.StatTracker.GameStats ??= new List<KasinoShopGameWagerStatModel>();
-        profile.StateData.ShoeMarketOffers ??= new List<ShoeOfferModel>();
-        return profile;
-    }
-
     private static async Task<KasinoShopProfileDbModel?> LoadProfileAsync(
         ApplicationDbContext db,
         GamblerDbModel gambler,
@@ -87,7 +78,7 @@ public partial class KasinoShopService
 
         if (profile != null)
         {
-            return NormalizeProfileStateData(profile);
+            return profile;
         }
 
         if (!createIfMissing)
@@ -135,7 +126,7 @@ public partial class KasinoShopService
                 .FirstOrDefaultAsync(p => p.UserId == gambler.User.Id, ct);
             if (existing != null)
             {
-                return NormalizeProfileStateData(existing);
+                return existing;
             }
             throw;
         }
@@ -146,7 +137,7 @@ public partial class KasinoShopService
             await db.Entry(profile).Reference(p => p.User).LoadAsync(ct);
         }
 
-        return NormalizeProfileStateData(profile);
+        return profile;
     }
 
     private static async Task<KasinoShopProfileDbModel?> LoadProfileByKfIdAsync(
@@ -160,7 +151,7 @@ public partial class KasinoShopService
         var profile = await BuildProfileQuery(db, includeAssets, includeLoans, includeValueChanges)
             .FirstOrDefaultAsync(p => p.User.KfId == kfId, ct);
 
-        return profile == null ? null : NormalizeProfileStateData(profile);
+        return profile;
     }
 
     private static async Task<KasinoShopProfileDbModel> LoadOrCreateProfileAsync(
@@ -417,7 +408,6 @@ public partial class KasinoShopService
 
         if (profile == null) return DefaultHouseEdgeModifier;
 
-        NormalizeProfileStateData(profile);
         var now = DateTimeOffset.UtcNow;
         var sd = profile.StateData;
 

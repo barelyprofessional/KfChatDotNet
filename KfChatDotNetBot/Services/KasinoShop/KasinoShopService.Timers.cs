@@ -256,7 +256,6 @@ public partial class KasinoShopService
 
             foreach (var profile in profiles)
             {
-                NormalizeProfileStateData(profile);
                 var previousState = profile.State;
 
                 var apologyMessage = await ApologyTourAsync(profile, now, ct);

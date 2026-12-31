@@ -402,7 +402,6 @@ public partial class KasinoShopService
             var profiles = await db.KasinoShopProfiles.ToListAsync(ct);
             foreach (var profile in profiles)
             {
-                NormalizeProfileStateData(profile);
                 profile.StateData.KreditScore = defaultKreditScore;
             }
 

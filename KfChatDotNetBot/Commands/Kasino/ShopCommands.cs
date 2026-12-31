@@ -7,6 +7,43 @@ using KfChatDotNetBot.Services;
 
 namespace KfChatDotNetBot.Commands.Kasino;
 
+[KasinoCommand]
+public class ShopToggleCommand : ICommand
+{
+    public List<Regex> Patterns =>
+    [
+        new Regex(@"^admin shop (?<action>enable|disable)$", RegexOptions.IgnoreCase)
+    ];
+
+    public string? HelpText => "!admin shop <enable|disable> to enable or disable the Kasino Shop.";
+    public UserRight RequiredRight => UserRight.TrueAndHonest;
+    public TimeSpan Timeout => TimeSpan.FromSeconds(15);
+    public RateLimitOptionsModel? RateLimitOptions => null;
+
+    public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
+        GroupCollection arguments, CancellationToken ctx)
+    {
+        var enable = arguments["action"].Value.Equals("enable", StringComparison.OrdinalIgnoreCase);
+        string reply;
+        if (enable)
+        {
+            var changed = await botInstance.BotServices.EnableKasinoShopAsync(ctx);
+            reply = changed
+                ? $"{user.FormatUsername()}, Kasino Shop has been enabled."
+                : $"{user.FormatUsername()}, Kasino Shop is already enabled.";
+        }
+        else
+        {
+            var changed = await botInstance.BotServices.DisableKasinoShopAsync(ctx);
+            reply = changed
+                ? $"{user.FormatUsername()}, Kasino Shop has been disabled."
+                : $"{user.FormatUsername()}, Kasino Shop is already disabled.";
+        }
+
+        await botInstance.SendChatMessageAsync(reply);
+    }
+}
+
 [ShopCommand]
 public class ShopGlobalResetCommand : ICommand
 {

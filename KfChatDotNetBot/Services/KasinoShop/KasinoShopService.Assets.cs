@@ -507,7 +507,6 @@ public partial class KasinoShopService
         var smashCarousel = settings[BuiltIn.Keys.KasinoShopSmashCarousel].JsonDeserialize<List<string>>() ?? [];
 
         var messages = new List<string>();
-        var delayBetweenMessages = false;
         string? carouselUrl = null;
 
         await _dbWriteLock.WaitAsync(ct);
@@ -551,7 +550,6 @@ public partial class KasinoShopService
             }
             else
             {
-                delayBetweenMessages = true;
                 foreach (var item in smashables)
                 {
                     ApplySmashableHit(db, item, maxValueChangeReports, now);
@@ -588,10 +586,6 @@ public partial class KasinoShopService
         for (var i = 0; i < messages.Count; i++)
         {
             await SendChatAsync(messages[i], autoDeleteAfter: TimeSpan.FromSeconds(10));
-            if (delayBetweenMessages && i < messages.Count - 1)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(1), ct);
-            }
         }
 
         if (!string.IsNullOrEmpty(carouselUrl))
@@ -981,7 +975,7 @@ public partial class KasinoShopService
             }
 
             var now = DateTimeOffset.UtcNow;
-            var profile = NormalizeProfileStateData(asset.Profile);
+            var profile = asset.Profile;
             var name = profile.User.FormatUsername();
 
             var workPayBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.WorkPay, skinBuffs);

@@ -43,6 +43,7 @@ public class BotServices
     private YouTubePubSub? _youTubePubSub;
     public KasinoRain? KasinoRain;
     public KasinoShopService? KasinoShop;
+    private readonly SemaphoreSlim _kasinoShopLock = new(1, 1);
     public KasinoKrash? KasinoKrash;
     private Winna? _winna;
     
@@ -161,6 +162,44 @@ public class BotServices
         var shop = new KasinoShopService(_chatBot, _cancellationToken);
         await shop.InitializeAsync(_cancellationToken);
         KasinoShop = shop;
+    }
+
+    public async Task<bool> EnableKasinoShopAsync(CancellationToken ct = default)
+    {
+        await _kasinoShopLock.WaitAsync(ct);
+        try
+        {
+            await SettingsProvider.SetValueAsBooleanAsync(BuiltIn.Keys.KasinoShopEnabled, true);
+            if (KasinoShop != null) return false;
+
+            var shop = new KasinoShopService(_chatBot, _cancellationToken);
+            await shop.InitializeAsync(ct);
+            KasinoShop = shop;
+            return true;
+        }
+        finally
+        {
+            _kasinoShopLock.Release();
+        }
+    }
+
+    public async Task<bool> DisableKasinoShopAsync(CancellationToken ct = default)
+    {
+        await _kasinoShopLock.WaitAsync(ct);
+        try
+        {
+            await SettingsProvider.SetValueAsBooleanAsync(BuiltIn.Keys.KasinoShopEnabled, false);
+            if (KasinoShop == null) return false;
+
+            var old = KasinoShop;
+            KasinoShop = null;
+            await old.StopAsync();
+            return true;
+        }
+        finally
+        {
+            _kasinoShopLock.Release();
+        }
     }
     
     private async Task BuildShuffle()
