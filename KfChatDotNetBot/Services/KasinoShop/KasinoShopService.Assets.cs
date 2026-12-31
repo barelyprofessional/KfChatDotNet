@@ -2,46 +2,47 @@ using System.Text.Json;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Settings;
 using Microsoft.EntityFrameworkCore;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     private static readonly Cars[] CarMenuOrder = [Cars.Civic, Cars.Audi, Cars.Bentley, Cars.Bmw];
 
     private static CarExtraData? GetCarExtra(KasinoShopProfileAssetDbModel asset)
-        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<CarExtraData>(asset.Extra, JsonOptions);
+        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<CarExtraData>(asset.Extra);
 
     private static void SetCarExtra(KasinoShopProfileAssetDbModel asset, CarExtraData extra)
     {
-        asset.Extra = JsonSerializer.Serialize(extra, JsonOptions);
+        asset.Extra = JsonSerializer.Serialize(extra);
         asset.AssetSubType = (int)extra.CarType;
         if (extra.IsAtWork) asset.State |= KasinoShopProfileAssetState.IsAtWork;
         else asset.State &= ~KasinoShopProfileAssetState.IsAtWork;
     }
 
     private static SkinExtraData? GetSkinExtra(KasinoShopProfileAssetDbModel asset)
-        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<SkinExtraData>(asset.Extra, JsonOptions);
+        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<SkinExtraData>(asset.Extra);
 
     private static void SetSkinExtra(KasinoShopProfileAssetDbModel asset, SkinExtraData extra)
-        => asset.Extra = JsonSerializer.Serialize(extra, JsonOptions);
+        => asset.Extra = JsonSerializer.Serialize(extra);
 
     private static ShoeExtraData? GetShoeExtra(KasinoShopProfileAssetDbModel asset)
-        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<ShoeExtraData>(asset.Extra, JsonOptions);
+        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<ShoeExtraData>(asset.Extra);
 
     private static void SetShoeExtra(KasinoShopProfileAssetDbModel asset, ShoeExtraData extra)
     {
-        asset.Extra = JsonSerializer.Serialize(extra, JsonOptions);
+        asset.Extra = JsonSerializer.Serialize(extra);
         if (asset.Investment != null) asset.Investment.InvestmentSubType = (int)extra.Brand;
     }
 
     private static SmashableExtraData? GetSmashableExtra(KasinoShopProfileAssetDbModel asset)
-        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<SmashableExtraData>(asset.Extra, JsonOptions);
+        => string.IsNullOrEmpty(asset.Extra) ? null : JsonSerializer.Deserialize<SmashableExtraData>(asset.Extra);
 
     private static void SetSmashableExtra(KasinoShopProfileAssetDbModel asset, SmashableExtraData extra)
     {
-        asset.Extra = JsonSerializer.Serialize(extra, JsonOptions);
+        asset.Extra = JsonSerializer.Serialize(extra);
         asset.AssetSubType = (int)extra.SmashableType;
     }
 
@@ -51,7 +52,7 @@ public partial class KasinoShop
         decimal effect,
         decimal percentPoints,
         DateTimeOffset time,
-        ShopSettingsSnapshot settings,
+        int maxValueChangeReports,
         string description = "")
     {
         var report = new KasinoShopProfileAssetValueChangeDbModel
@@ -67,46 +68,41 @@ public partial class KasinoShop
         asset.ValueChangeReports.Add(report);
         db.KasinoShopAssetValueChanges.Add(report);
 
-        var maxReports = Math.Max(1, settings.MaxValueChangeReports);
-        if (asset.ValueChangeReports.Count > maxReports)
-        {
-            var excess = asset.ValueChangeReports
-                .OrderBy(r => r.TimeUnixEpochSeconds)
-                .ThenBy(r => r.Id)
-                .Take(asset.ValueChangeReports.Count - maxReports)
-                .ToList();
-            foreach (var old in excess)
-            {
-                asset.ValueChangeReports.Remove(old);
-                if (old.Id == 0) db.Entry(old).State = EntityState.Detached;
-                else db.KasinoShopAssetValueChanges.Remove(old);
-            }
-        }
+        TrimValueChangeReports(db, asset, maxValueChangeReports);
     }
 
-    private static Task ApplyPendingInterestAndTaxesAsync(
+    private static async Task ApplyPendingInterestAndTaxesAsync(
         ApplicationDbContext db,
         KasinoShopProfileAssetDbModel asset,
-        ShopSettingsSnapshot settings,
         DateTimeOffset now,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
+        var maxValueChangeReports = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopMaxValueChangeReports)).ToType<int>();
         var inv = asset.Investment;
         if (asset.AssetType != AssetType.Investment || inv == null)
         {
-            TrimValueChangeReports(db, asset, settings);
-            return Task.CompletedTask;
+            TrimValueChangeReports(db, asset, maxValueChangeReports);
+            return;
         }
 
-        if (inv.InvestmentType == InvestmentType.House && settings.HouseTaxIntervalDays > 0)
+        var taxSettings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopHouseTaxIntervalDays,
+            BuiltIn.Keys.KasinoShopHouseTaxRate,
+            BuiltIn.Keys.KasinoShopHouseForeclosureRatio
+        ]);
+        var houseTaxIntervalDays = taxSettings[BuiltIn.Keys.KasinoShopHouseTaxIntervalDays].ToType<double>();
+        var houseTaxRate = taxSettings[BuiltIn.Keys.KasinoShopHouseTaxRate].ToType<decimal>();
+        var houseForeclosureRatio = taxSettings[BuiltIn.Keys.KasinoShopHouseForeclosureRatio].ToType<decimal>();
+
+        if (inv.InvestmentType == InvestmentType.House && houseTaxIntervalDays > 0)
         {
-            var taxInterval = TimeSpan.FromDays(settings.HouseTaxIntervalDays);
+            var taxInterval = TimeSpan.FromDays(houseTaxIntervalDays);
             var lastTax = inv.LastTaxDayCalculated ?? asset.Acquired;
             while (now - lastTax > taxInterval)
             {
-                inv.TaxesOwed += asset.CurrentValue * settings.HouseTaxRate;
+                inv.TaxesOwed += asset.CurrentValue * houseTaxRate;
                 lastTax += taxInterval;
             }
             inv.LastTaxDayCalculated = lastTax;
@@ -131,24 +127,23 @@ public partial class KasinoShop
                     asset.CurrentValue - oldValue,
                     (decimal)roll * 100m,
                     inv.LastInterestCalculation,
-                    settings,
+                    maxValueChangeReports,
                     "Daily interest");
             }
         }
 
         var inForeclosure = inv.InvestmentType == InvestmentType.House &&
-                            inv.TaxesOwed > asset.CurrentValue * settings.HouseForeclosureRatio;
+                            inv.TaxesOwed > asset.CurrentValue * houseForeclosureRatio;
         inv.InForeclosure = inForeclosure;
         if (inForeclosure) asset.State |= KasinoShopProfileAssetState.IsInForeclosure;
         else asset.State &= ~KasinoShopProfileAssetState.IsInForeclosure;
 
-        TrimValueChangeReports(db, asset, settings);
-        return Task.CompletedTask;
+        TrimValueChangeReports(db, asset, maxValueChangeReports);
     }
 
-    private static void TrimValueChangeReports(ApplicationDbContext db, KasinoShopProfileAssetDbModel asset, ShopSettingsSnapshot settings)
+    private static void TrimValueChangeReports(ApplicationDbContext db, KasinoShopProfileAssetDbModel asset, int maxValueChangeReports)
     {
-        var maxReports = Math.Max(1, settings.MaxValueChangeReports);
+        var maxReports = Math.Max(1, maxValueChangeReports);
         if (asset.ValueChangeReports.Count <= maxReports) return;
 
         var excess = asset.ValueChangeReports
@@ -175,7 +170,7 @@ public partial class KasinoShop
         return $"{symbol}[color={color}]${report.ValueChangeEffect:N2} KKK({report.ValueChangePercent:N2}%)[/color] {timeString}";
     }
 
-    private static string FormatAsset(KasinoShopProfileAssetDbModel asset, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static string FormatAsset(KasinoShopProfileAssetDbModel asset, decimal houseTaxWarnRatio, DateTimeOffset now)
     {
         var latestReport = asset.ValueChangeReports
             .OrderByDescending(r => r.TimeUnixEpochSeconds)
@@ -194,7 +189,7 @@ public partial class KasinoShop
             var ret = $"{asset.AssetType} {inv.InvestmentType}: {asset.Name}(ID: {asset.Id}) worth {asset.CurrentValue:N2}{(string.IsNullOrEmpty(reportText) ? "" : $" {reportText}")}";
             if (inv.TaxesOwed > 0)
                 ret += $"[br] you have an unpaid tax bill of ${inv.TaxesOwed:N2} KKK.";
-            if (inv.InvestmentType == InvestmentType.House && inv.TaxesOwed > asset.CurrentValue * settings.HouseTaxWarnRatio)
+            if (inv.InvestmentType == InvestmentType.House && inv.TaxesOwed > asset.CurrentValue * houseTaxWarnRatio)
                 ret += " The kasino will foreclose your house if you do not pay your property tax bill.";
             return ret;
         }
@@ -212,9 +207,9 @@ public partial class KasinoShop
         return $"{asset.Name}(ID: {asset.Id}) worth ${asset.CurrentValue:N2} KKK";
     }
 
-    private static string GetSkinBuffText(string tag, ShopSettingsSnapshot settings)
+    private static string GetSkinBuffText(string tag, Dictionary<string, SkinBuffSettingEntry> skinBuffs)
     {
-        if (!settings.SkinBuffs.TryGetValue(tag, out var b)) return "";
+        if (!skinBuffs.TryGetValue(tag, out var b)) return "";
         var pcnt = $"{b.Amount * 100:0.##}%";
         return b.Buff switch
         {
@@ -237,13 +232,12 @@ public partial class KasinoShop
     public async Task PrintAssetsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
         var now = DateTimeOffset.UtcNow;
 
         foreach (var asset in profile.Assets)
         {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, settings, now, ct);
+            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
         }
         await db.SaveChangesAsync(ct);
 
@@ -260,19 +254,21 @@ public partial class KasinoShop
             return;
         }
 
+        var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
         var lines = new List<string> { $"{gambler.User.FormatUsername()}'s assets:{soberChip}" };
         for (var i = 0; i < ordered.Count; i++)
         {
-            lines.Add($"{i + 1}: {FormatAsset(ordered[i], settings, now)}");
+            lines.Add($"{i + 1}: {FormatAsset(ordered[i], houseTaxWarnRatio, now)}");
         }
         await SendChatAsync(string.Join("[br]", lines), autoDeleteAfter: TimeSpan.FromSeconds(60));
     }
 
     public async Task PrintSmashableShopAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        var settings = await LoadSettingsAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        var smashablePrice = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopSmashablePrice)).ToType<decimal>();
         var types = Enum.GetValues<SmashableType>();
-        var lines = types.Select((t, idx) => $"{idx + 1}: {t} - ${settings.SmashablePrice:N0} KKK");
+        var lines = types.Select((t, idx) => $"{idx + 1}: {t} - ${smashablePrice:N0} KKK");
         await SendChatAsync($"{gambler.User.FormatUsername()}:[br]{string.Join("[br]", lines)}", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
@@ -287,8 +283,7 @@ public partial class KasinoShop
         }
 
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
         var chosenType = smashTypes[index];
 
         if (profile.Assets.Any(a => a.AssetType == AssetType.Smashable && a.Name.EndsWith(chosenType.ToString(), StringComparison.Ordinal)))
@@ -297,9 +292,16 @@ public partial class KasinoShop
             return;
         }
 
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopSmashablePrice,
+            BuiltIn.Keys.KasinoShopMaxValueChangeReports
+        ]);
+        var smashablePrice = settings[BuiltIn.Keys.KasinoShopSmashablePrice].ToType<decimal>();
+        var maxValueChangeReports = settings[BuiltIn.Keys.KasinoShopMaxValueChangeReports].ToType<int>();
+
         var outstanding = GetOutstandingLoanBalanceFromLoaded(profile);
         var net = GetNetKryptoBalance(profile.KryptoBalance, outstanding);
-        if (net < settings.SmashablePrice)
+        if (net < smashablePrice)
         {
             await SendChatAsync(
                 $"{gambler.User.FormatUsername()}, you don't have enough krypto to buy smashables. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
@@ -311,8 +313,8 @@ public partial class KasinoShop
         var asset = new KasinoShopProfileAssetDbModel
         {
             ProfileId = profile.Id,
-            OriginalValue = settings.SmashablePrice,
-            CurrentValue = settings.SmashablePrice,
+            OriginalValue = smashablePrice,
+            CurrentValue = smashablePrice,
             Name = chosenType.ToString(),
             AssetType = AssetType.Smashable,
             State = KasinoShopProfileAssetState.None,
@@ -321,8 +323,8 @@ public partial class KasinoShop
         };
         SetSmashableExtra(asset, new SmashableExtraData { SmashableType = chosenType });
         db.KasinoShopAssets.Add(asset);
-        AddValueChangeReport(db, asset, 0m, 0m, now, settings, "Purchased");
-        profile.KryptoBalance -= settings.SmashablePrice;
+        AddValueChangeReport(db, asset, 0m, 0m, now, maxValueChangeReports, "Purchased");
+        profile.KryptoBalance -= smashablePrice;
 
         await db.SaveChangesAsync(ct);
         await SendChatAsync($"Check out {gambler.User.FormatUsername()}'s new {asset.Name}", autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -331,8 +333,7 @@ public partial class KasinoShop
     public async Task ProcessAssetSaleAsync(GamblerDbModel gambler, int assetId, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
         var now = DateTimeOffset.UtcNow;
 
         var asset = profile.Assets.FirstOrDefault(a => a.Id == assetId);
@@ -342,31 +343,33 @@ public partial class KasinoShop
             return;
         }
 
-        await ApplyPendingInterestAndTaxesAsync(db, asset, settings, now, ct);
+        await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
 
         if (asset.AssetType == AssetType.Investment && asset.Investment != null)
         {
             var inv = asset.Investment;
             if (inv.InvestmentType is InvestmentType.Gold or InvestmentType.Silver)
             {
+                var metalSellCooldownDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopMetalSellCooldownDays)).ToType<int>();
                 var daysHeld = (now - asset.Acquired).Days;
-                if (daysHeld < settings.MetalSellCooldownDays)
+                if (daysHeld < metalSellCooldownDays)
                 {
                     await db.SaveChangesAsync(ct);
                     await SendChatAsync(
-                        $"{gambler.User.FormatUsername()}, you can't sell your {inv.InvestmentType} investment yet, It's been less than {settings.MetalSellCooldownDays} days since you bought it. {settings.MetalSellCooldownDays - daysHeld} days until it arrives.",
+                        $"{gambler.User.FormatUsername()}, you can't sell your {inv.InvestmentType} investment yet, It's been less than {metalSellCooldownDays} days since you bought it. {metalSellCooldownDays - daysHeld} days until it arrives.",
                         autoDeleteAfter: TimeSpan.FromSeconds(10));
                     return;
                 }
             }
             else if (inv.InvestmentType == InvestmentType.Stake)
             {
+                var stakeLockDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopStakeLockDays)).ToType<int>();
                 var daysHeld = (now - asset.Acquired).Days;
-                if (daysHeld < settings.StakeLockDays)
+                if (daysHeld < stakeLockDays)
                 {
                     await db.SaveChangesAsync(ct);
                     await SendChatAsync(
-                        $"{gambler.User.FormatUsername()}, you can't sell your Stake yet, {settings.StakeLockDays - daysHeld} days until it unlocks.",
+                        $"{gambler.User.FormatUsername()}, you can't sell your Stake yet, {stakeLockDays - daysHeld} days until it unlocks.",
                         autoDeleteAfter: TimeSpan.FromSeconds(10));
                     return;
                 }
@@ -378,7 +381,8 @@ public partial class KasinoShop
         }
         else if (asset.AssetType == AssetType.Smashable)
         {
-            await SendChatAsync($"{gambler.User.FormatUsername()}, nobody wants to buy your crack finger stained {FormatAsset(asset, settings, now)}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
+            await SendChatAsync($"{gambler.User.FormatUsername()}, nobody wants to buy your crack finger stained {FormatAsset(asset, houseTaxWarnRatio, now)}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
         else if (asset.AssetType == AssetType.Car)
@@ -393,11 +397,20 @@ public partial class KasinoShop
             }
         }
 
-        var saleFeeRate = settings.AssetSaleFee * (1m - GetSkinBonus(profile, profile.Assets, SkinBuff.SaleFee, settings));
+        var saleSettings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopAssetSaleFee,
+            BuiltIn.Keys.KasinoShopSkinBuffs,
+            BuiltIn.Keys.KasinoShopHouseTaxWarnRatio
+        ]);
+        var assetSaleFee = saleSettings[BuiltIn.Keys.KasinoShopAssetSaleFee].ToType<decimal>();
+        var skinBuffs = saleSettings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
+        var warnRatio = saleSettings[BuiltIn.Keys.KasinoShopHouseTaxWarnRatio].ToType<decimal>();
+
+        var saleFeeRate = assetSaleFee * (1m - GetSkinBonus(profile, profile.Assets, SkinBuff.SaleFee, skinBuffs));
         var value = asset.CurrentValue;
         var rawSaleFee = value * saleFeeRate;
         var tax = asset.Investment?.TaxesOwed > 0 ? asset.Investment.TaxesOwed : 0m;
-        var display = FormatAsset(asset, settings, now);
+        var display = FormatAsset(asset, warnRatio, now);
 
         profile.KryptoBalance += value - rawSaleFee - tax;
         if (profile.StateData.EquippedSkinAssetId == asset.Id)
@@ -418,9 +431,17 @@ public partial class KasinoShop
     public async Task ProcessSmashAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
         var now = DateTimeOffset.UtcNow;
+
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopMaxValueChangeReports,
+            BuiltIn.Keys.KasinoShopHouseTaxWarnRatio,
+            BuiltIn.Keys.KasinoShopSmashCarousel
+        ]);
+        var maxValueChangeReports = settings[BuiltIn.Keys.KasinoShopMaxValueChangeReports].ToType<int>();
+        var houseTaxWarnRatio = settings[BuiltIn.Keys.KasinoShopHouseTaxWarnRatio].ToType<decimal>();
+        var smashCarousel = settings[BuiltIn.Keys.KasinoShopSmashCarousel].JsonDeserialize<List<string>>() ?? [];
 
         var smashables = profile.Assets.Where(a => a.AssetType == AssetType.Smashable).ToList();
         var smashed = false;
@@ -440,10 +461,10 @@ public partial class KasinoShop
             }
 
             var target = physicals[Money.GetRandomNumber(gambler, 0, physicals.Count - 1)];
-            await ApplyPendingInterestAndTaxesAsync(db, target, settings, now, ct);
-            ApplyPhysicalSmash(db, target, settings, now);
+            await ApplyPendingInterestAndTaxesAsync(db, target, now, ct);
+            ApplyPhysicalSmash(db, target, maxValueChangeReports, now);
 
-            var targetDisplay = FormatAsset(target, settings, now);
+            var targetDisplay = FormatAsset(target, houseTaxWarnRatio, now);
             await SendChatAsync($"{gambler.User.FormatUsername()}, you smashed {targetDisplay}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             if (target.CurrentValue <= 0)
             {
@@ -457,8 +478,8 @@ public partial class KasinoShop
         {
             foreach (var item in smashables)
             {
-                ApplySmashableHit(db, item, settings, now);
-                var display = FormatAsset(item, settings, now);
+                ApplySmashableHit(db, item, maxValueChangeReports, now);
+                var display = FormatAsset(item, houseTaxWarnRatio, now);
                 await SendChatAsync($"{gambler.User.FormatUsername()}, you smashed {display}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 if (item.CurrentValue <= 0)
                 {
@@ -477,10 +498,10 @@ public partial class KasinoShop
             await ApplySmashLoanDiscountAsync(db, profile.Id, ct);
             await db.SaveChangesAsync(ct);
 
-            if (settings.SmashCarousel.Count > 0)
+            if (smashCarousel.Count > 0)
             {
-                var idx = Money.GetRandomNumber(gambler, 0, settings.SmashCarousel.Count - 1);
-                await SendChatAsync($"[img]{settings.SmashCarousel[idx]}[/img]", autoDeleteAfter: TimeSpan.FromSeconds(10));
+                var idx = Money.GetRandomNumber(gambler, 0, smashCarousel.Count - 1);
+                await SendChatAsync($"[img]{smashCarousel[idx]}[/img]", autoDeleteAfter: TimeSpan.FromSeconds(10));
             }
         }
     }
@@ -488,7 +509,7 @@ public partial class KasinoShop
     private static void ApplySmashableHit(
         ApplicationDbContext db,
         KasinoShopProfileAssetDbModel asset,
-        ShopSettingsSnapshot settings,
+        int maxValueChangeReports,
         DateTimeOffset now)
     {
         if (!asset.State.HasFlag(KasinoShopProfileAssetState.IsSmashed))
@@ -501,13 +522,13 @@ public partial class KasinoShop
         var drop = asset.OriginalValue / 2m;
         asset.CurrentValue = Math.Max(0m, asset.CurrentValue - drop);
         var pct = oldVal > 0 ? (asset.CurrentValue - oldVal) / oldVal * 100m : -100m;
-        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, pct, now, settings, "Smashed");
+        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, pct, now, maxValueChangeReports, "Smashed");
     }
 
     private static void ApplyPhysicalSmash(
         ApplicationDbContext db,
         KasinoShopProfileAssetDbModel asset,
-        ShopSettingsSnapshot settings,
+        int maxValueChangeReports,
         DateTimeOffset now)
     {
         var oldVal = asset.CurrentValue;
@@ -530,23 +551,23 @@ public partial class KasinoShop
         }
 
         var pct = oldVal > 0 ? (asset.CurrentValue - oldVal) / oldVal * 100m : 0m;
-        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, pct, now, settings, "Smashed");
+        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, pct, now, maxValueChangeReports, "Smashed");
     }
 
     public async Task<string> GetTaxedAssetsAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeValueChanges: true);
+        var houseTaxWarnRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseTaxWarnRatio)).ToType<decimal>();
         var now = DateTimeOffset.UtcNow;
 
         var parts = new List<string>();
         foreach (var asset in profile.Assets.Where(a => a.Investment?.InvestmentType == InvestmentType.House))
         {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, settings, now, ct);
+            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
             if (asset.Investment!.TaxesOwed > 0)
             {
-                parts.Add($"(ID: {asset.Id}) {FormatAsset(asset, settings, now)} - you owe {await asset.Investment.TaxesOwed.FormatKasinoCurrencyAsync()}.");
+                parts.Add($"(ID: {asset.Id}) {FormatAsset(asset, houseTaxWarnRatio, now)} - you owe {await asset.Investment.TaxesOwed.FormatKasinoCurrencyAsync()}.");
             }
         }
         await db.SaveChangesAsync(ct);
@@ -562,14 +583,13 @@ public partial class KasinoShop
         }
 
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true, includeValueChanges: true);
         var now = DateTimeOffset.UtcNow;
 
         KasinoShopProfileAssetDbModel? house = null;
         foreach (var asset in profile.Assets.Where(a => a.Investment?.InvestmentType == InvestmentType.House))
         {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, settings, now, ct);
+            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
             if (asset.Investment!.TaxesOwed > 0)
             {
                 house = asset;
@@ -595,9 +615,10 @@ public partial class KasinoShop
             return;
         }
 
+        var houseForeclosureRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopHouseForeclosureRatio)).ToType<decimal>();
         profile.KryptoBalance -= amount;
         house.Investment.TaxesOwed = Math.Max(0m, house.Investment.TaxesOwed - amount);
-        house.Investment.InForeclosure = house.Investment.TaxesOwed > house.CurrentValue * settings.HouseForeclosureRatio;
+        house.Investment.InForeclosure = house.Investment.TaxesOwed > house.CurrentValue * houseForeclosureRatio;
         if (house.Investment.InForeclosure) house.State |= KasinoShopProfileAssetState.IsInForeclosure;
         else house.State &= ~KasinoShopProfileAssetState.IsInForeclosure;
 
@@ -610,12 +631,13 @@ public partial class KasinoShop
 
     public async Task PrintCarListAsync(CancellationToken ct = default)
     {
-        var settings = await LoadSettingsAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        var carPrices = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopCarPrices)).JsonDeserialize<Dictionary<Cars, decimal>>() ?? new();
         var lines = new List<string>();
         for (var i = 0; i < CarMenuOrder.Length; i++)
         {
             var carType = CarMenuOrder[i];
-            if (settings.CarPrices.TryGetValue(carType, out var price))
+            if (carPrices.TryGetValue(carType, out var price))
             {
                 lines.Add($"{i + 1}: {carType} worth ${price:N2} KKK");
             }
@@ -625,11 +647,19 @@ public partial class KasinoShop
 
     public async Task ProcessCarPurchaseAsync(GamblerDbModel gambler, Cars carType, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true, includeLoans: true);
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopCarPrices,
+            BuiltIn.Keys.KasinoShopMaxCarsWithHouse,
+            BuiltIn.Keys.KasinoShopHouseTaxWarnRatio
+        ]);
+        var carPrices = settings[BuiltIn.Keys.KasinoShopCarPrices].JsonDeserialize<Dictionary<Cars, decimal>>() ?? new();
+        var maxCarsWithHouse = settings[BuiltIn.Keys.KasinoShopMaxCarsWithHouse].ToType<int>();
+        var houseTaxWarnRatio = settings[BuiltIn.Keys.KasinoShopHouseTaxWarnRatio].ToType<decimal>();
 
-        if (!settings.CarPrices.TryGetValue(carType, out var price))
+        await using var db = new ApplicationDbContext();
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true, includeLoans: true);
+
+        if (!carPrices.TryGetValue(carType, out var price))
         {
             await SendChatAsync($"{gambler.User.FormatUsername()}, invalid car choice.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -650,7 +680,7 @@ public partial class KasinoShop
             return;
         }
 
-        if (hasHouse && cars.Count >= settings.MaxCarsWithHouse)
+        if (hasHouse && cars.Count >= maxCarsWithHouse)
         {
             await SendChatAsync($"{gambler.User.FormatUsername()}, your garage is already full of cars, you can't fit any more.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
@@ -689,17 +719,23 @@ public partial class KasinoShop
         profile.KryptoBalance -= price;
         await db.SaveChangesAsync(ct);
 
-        await SendChatAsync($"{gambler.User.FormatUsername()}, you bought {FormatAsset(car, settings, now)}", autoDeleteAfter: TimeSpan.FromSeconds(10));
+        await SendChatAsync($"{gambler.User.FormatUsername()}, you bought {FormatAsset(car, houseTaxWarnRatio, now)}", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task ProcessWorkJobAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopPsychosisClearDays,
+            BuiltIn.Keys.KasinoShopWorkShiftHours
+        ]);
+        var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
+        var workShiftHours = settings[BuiltIn.Keys.KasinoShopWorkShiftHours].ToType<double>();
+
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
         var now = DateTimeOffset.UtcNow;
 
-        if (IsPsychotic(profile.StateData, settings, now))
+        if (IsPsychotic(profile.StateData, psychosisClearDays, now))
         {
             await SendChatAsync(
                 $"{gambler.User.FormatUsername()}, go to work? This is work. You're the best gambler in the world and you're going to show these damn riggers what for. Get back to it.",
@@ -718,7 +754,7 @@ public partial class KasinoShop
         if (availableCar == null)
         {
             var soonest = cars
-                .Select(c => GetCarExtra(c)?.ShiftEndsAt ?? (GetCarExtra(c)?.LastWorked + TimeSpan.FromHours(settings.WorkShiftHours)))
+                .Select(c => GetCarExtra(c)?.ShiftEndsAt ?? (GetCarExtra(c)?.LastWorked + TimeSpan.FromHours(workShiftHours)))
                 .Where(d => d.HasValue)
                 .Min();
             var left = soonest.HasValue ? soonest.Value - now : TimeSpan.Zero;
@@ -732,7 +768,7 @@ public partial class KasinoShop
         var extra = GetCarExtra(availableCar) ?? new CarExtraData { CarType = (Cars)(availableCar.AssetSubType ?? 0), JobValue = availableCar.OriginalValue / 10m };
         extra.IsAtWork = true;
         extra.LastWorked = now;
-        extra.ShiftEndsAt = now + TimeSpan.FromHours(settings.WorkShiftHours);
+        extra.ShiftEndsAt = now + TimeSpan.FromHours(workShiftHours);
         SetCarExtra(availableCar, extra);
 
         await db.SaveChangesAsync(ct);
@@ -743,7 +779,6 @@ public partial class KasinoShop
     private async Task CompleteCarShiftAsync(int assetId, CancellationToken ct)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         var asset = await db.KasinoShopAssets
             .Include(a => a.Profile).ThenInclude(p => p.User)
             .Include(a => a.Profile).ThenInclude(p => p.Assets).ThenInclude(pa => pa.Investment)
@@ -760,24 +795,37 @@ public partial class KasinoShop
             return;
         }
 
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopSkinBuffs,
+            BuiltIn.Keys.KasinoShopMaxValueChangeReports,
+            BuiltIn.Keys.KasinoShopCarWreckChance,
+            BuiltIn.Keys.KasinoShopCarWreckChanceFromWear,
+            BuiltIn.Keys.KasinoShopCarWreckChanceOnCrack
+        ]);
+        var skinBuffs = settings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
+        var maxValueChangeReports = settings[BuiltIn.Keys.KasinoShopMaxValueChangeReports].ToType<int>();
+        var carWreckChance = settings[BuiltIn.Keys.KasinoShopCarWreckChance].ToType<double>();
+        var carWreckChanceFromWear = settings[BuiltIn.Keys.KasinoShopCarWreckChanceFromWear].ToType<double>();
+        var carWreckChanceOnCrack = settings[BuiltIn.Keys.KasinoShopCarWreckChanceOnCrack].ToType<double>();
+
         var now = DateTimeOffset.UtcNow;
-        var profile = asset.Profile;
+        var profile = NormalizeProfileStateData(asset.Profile);
         var name = profile.User.FormatUsername();
 
-        var workPayBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.WorkPay, settings);
+        var workPayBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.WorkPay, skinBuffs);
         var jobValue = extra.JobValue * (1m + workPayBonus);
 
         var oldVal = asset.CurrentValue;
         var wearDrop = extra.JobValue / 5m;
         asset.CurrentValue = Math.Max(0m, asset.CurrentValue - wearDrop);
         var wearPct = oldVal > 0 ? (asset.CurrentValue - oldVal) / oldVal * 100m : 0m;
-        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, wearPct, now, settings, "Work shift wear");
+        AddValueChangeReport(db, asset, asset.CurrentValue - oldVal, wearPct, now, maxValueChangeReports, "Work shift wear");
 
         var originalRatio = asset.OriginalValue > 0 ? Math.Clamp(asset.CurrentValue / asset.OriginalValue, 0m, 1m) : 0m;
-        var wreckChance = settings.CarWreckChance + settings.CarWreckChanceFromWear * (double)(1m - originalRatio);
+        var wreckChance = carWreckChance + carWreckChanceFromWear * (double)(1m - originalRatio);
         if (profile.StateData.LastSmokedCrack.HasValue && extra.LastWorked.HasValue && profile.StateData.LastSmokedCrack.Value > extra.LastWorked.Value)
         {
-            wreckChance += settings.CarWreckChanceOnCrack;
+            wreckChance += carWreckChanceOnCrack;
         }
 
         extra.IsAtWork = false;

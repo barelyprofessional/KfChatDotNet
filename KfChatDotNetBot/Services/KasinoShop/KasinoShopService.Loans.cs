@@ -1,16 +1,16 @@
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Settings;
 using Microsoft.EntityFrameworkCore;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     public async Task PrintLoansListAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeLoans: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeLoans: true);
 
         var activeLoans = profile.LoansTaken
             .Concat(profile.LoansOwed)
@@ -31,9 +31,9 @@ public partial class KasinoShop
         if (activeLoans.Count == 0)
         {
             message += " is debt free!";
-            await _bot.KfClient.EditMessageAsync(messageUuid, message);
+            await _bot.KfClient.EditMessageAsync(messageUuid, message, ct: ct);
             await Task.Delay(TimeSpan.FromSeconds(10), ct);
-            await _bot.KfClient.DeleteMessageAsync(messageUuid);
+            await _bot.KfClient.DeleteMessageAsync(messageUuid, ct: ct);
             return;
         }
 
@@ -53,19 +53,18 @@ public partial class KasinoShop
             }
 
             message += $"[br]{line}";
-            await _bot.KfClient.EditMessageAsync(messageUuid, message);
+            await _bot.KfClient.EditMessageAsync(messageUuid, message, ct: ct);
             await Task.Delay(10, ct);
         }
 
         await Task.Delay(TimeSpan.FromSeconds(10), ct);
-        await _bot.KfClient.DeleteMessageAsync(messageUuid);
+        await _bot.KfClient.DeleteMessageAsync(messageUuid, ct: ct);
     }
 
     public async Task ProcessBegAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         var now = DateTimeOffset.UtcNow;
 
         if (IsLoanable(profile.StateData, now))
@@ -76,9 +75,15 @@ public partial class KasinoShop
             return;
         }
 
-        var duration = TimeSpan.FromMinutes(settings.BegDurationMinutes);
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopBegDurationMinutes,
+            BuiltIn.Keys.KasinoShopPsychosisClearDays
+        ]);
+        var duration = TimeSpan.FromMinutes(settings[BuiltIn.Keys.KasinoShopBegDurationMinutes].ToType<double>());
+        var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
+
         profile.StateData.LoanableUntil = now + duration;
-        SyncProfileStateFlags(profile, settings, now);
+        SyncProfileStateFlags(profile, psychosisClearDays, now);
         await db.SaveChangesAsync(ct);
 
         await SendChatAsync(
@@ -89,12 +94,12 @@ public partial class KasinoShop
     public async Task ProcessStopBegAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        var psychosisClearDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopPsychosisClearDays)).ToType<double>();
         var now = DateTimeOffset.UtcNow;
 
         profile.StateData.LoanableUntil = null;
-        SyncProfileStateFlags(profile, settings, now);
+        SyncProfileStateFlags(profile, psychosisClearDays, now);
         await db.SaveChangesAsync(ct);
 
         await SendChatAsync($"{gambler.User.FormatUsername()} doesn't want your loans anymore, he's better than that dewd.", autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -110,15 +115,10 @@ public partial class KasinoShop
         }
 
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var lenderProfile = await LoadOrCreateProfileAsync(db, lender, settings, ct, includeLoans: true);
-        var borrowerProfile = await db.KasinoShopProfiles
-            .Include(p => p.User)
-            .Include(p => p.LoansTaken).ThenInclude(l => l.Lender).ThenInclude(lp => lp.User)
-            .Include(p => p.LoansOwed).ThenInclude(l => l.Borrower).ThenInclude(bp => bp.User)
-            .FirstOrDefaultAsync(p => p.User.KfId == recipientKfId, ct);
+        var lenderProfile = await LoadOrCreateProfileAsync(db, lender, ct, includeLoans: true);
+        var borrowerProfile = await LoadProfileByKfIdAsync(db, recipientKfId, includeLoans: true, ct: ct);
 
         if (borrowerProfile == null)
         {
@@ -177,11 +177,20 @@ public partial class KasinoShop
             return;
         }
 
-        if (amount < settings.MinimumLoan)
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopMinimumLoan,
+            BuiltIn.Keys.KasinoShopLoanInterestMultiplier,
+            BuiltIn.Keys.KasinoShopLoanKreditPenaltyRatio
+        ]);
+        var minimumLoan = settings[BuiltIn.Keys.KasinoShopMinimumLoan].ToType<decimal>();
+        var interestMultiplier = settings[BuiltIn.Keys.KasinoShopLoanInterestMultiplier].ToType<decimal>();
+        var loanKreditPenaltyRatio = settings[BuiltIn.Keys.KasinoShopLoanKreditPenaltyRatio].ToType<decimal>();
+
+        if (amount < minimumLoan)
         {
             await tx.RollbackAsync(ct);
             await SendChatAsync(
-                $"{senderUser.FormatUsername()}, you have to loan at least {await settings.MinimumLoan.FormatKasinoCurrencyAsync()}.",
+                $"{senderUser.FormatUsername()}, you have to loan at least {await minimumLoan.FormatKasinoCurrencyAsync()}.",
                 autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
@@ -201,7 +210,6 @@ public partial class KasinoShop
             return;
         }
 
-        var interestMultiplier = settings.LoanInterestMultiplier;
         var owed = amount * interestMultiplier;
 
         var loan = new KasinoShopProfileLoanDbModel
@@ -221,7 +229,7 @@ public partial class KasinoShop
         };
 
         db.KasinoShopLoans.Add(loan);
-        borrowerProfile.StateData.KreditScore -= amount * settings.LoanKreditPenaltyRatio;
+        borrowerProfile.StateData.KreditScore -= amount * loanKreditPenaltyRatio;
         lenderProfile.KryptoBalance -= amount;
         await ModifyGamblerBalanceInTxAsync(db, targetGambler.Id, amount, TransactionSourceEventType.Loan, $"Loan from {senderUser.KfUsername}", now, ct);
 
@@ -237,13 +245,10 @@ public partial class KasinoShop
     {
         var payerUser = payer.User;
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var borrowerProfile = await LoadOrCreateProfileAsync(db, payer, settings, ct, includeLoans: true);
-        var lenderProfile = await db.KasinoShopProfiles
-            .Include(p => p.User)
-            .FirstOrDefaultAsync(p => p.User.KfId == lenderKfId, ct);
+        var borrowerProfile = await LoadOrCreateProfileAsync(db, payer, ct, includeLoans: true);
+        var lenderProfile = await LoadProfileByKfIdAsync(db, lenderKfId, ct: ct);
 
         if (lenderProfile == null)
         {
@@ -283,6 +288,7 @@ public partial class KasinoShop
             return;
         }
 
+        var loanRepaymentKreditRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopLoanRepaymentKreditRatio)).ToType<decimal>();
         var now = DateTimeOffset.UtcNow;
         borrowerProfile.KryptoBalance -= takeFromCrypto;
         lenderProfile.KryptoBalance += amount;
@@ -302,7 +308,7 @@ public partial class KasinoShop
             loan.PayoutAmount = remaining;
         }
 
-        borrowerProfile.StateData.KreditScore += amount * settings.LoanRepaymentKreditRatio;
+        borrowerProfile.StateData.KreditScore += amount * loanRepaymentKreditRatio;
 
         if (takeFromKasino > 0)
         {
@@ -319,15 +325,17 @@ public partial class KasinoShop
 
     public async Task ResetAllLoansAsync(CancellationToken ct = default)
     {
+        var defaultKreditScore = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopDefaultKreditScore)).ToType<decimal>();
+
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         await db.KasinoShopLoans.ExecuteDeleteAsync(ct);
         var profiles = await db.KasinoShopProfiles.ToListAsync(ct);
         foreach (var profile in profiles)
         {
-            profile.StateData.KreditScore = settings.DefaultKreditScore;
+            NormalizeProfileStateData(profile);
+            profile.StateData.KreditScore = defaultKreditScore;
         }
 
         await db.SaveChangesAsync(ct);

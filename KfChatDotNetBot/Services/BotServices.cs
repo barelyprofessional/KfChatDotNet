@@ -3,6 +3,7 @@ using Humanizer;
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Services.KasinoShop;
 using KfChatDotNetBot.Settings;
 using KickWsClient.Models;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +42,7 @@ public class BotServices
     private ShuffleDotUs? _shuffleDotUs;
     private YouTubePubSub? _youTubePubSub;
     public KasinoRain? KasinoRain;
-    public KasinoShop? KasinoShop;
+    public KasinoShopService? KasinoShop;
     public KasinoKrash? KasinoKrash;
     private Winna? _winna;
     
@@ -157,7 +158,7 @@ public class BotServices
             return;
         }
         _logger.Debug("Building the kasino shop");
-        var shop = new KasinoShop(_chatBot, _cancellationToken);
+        var shop = new KasinoShopService(_chatBot, _cancellationToken);
         await shop.InitializeAsync(_cancellationToken);
         KasinoShop = shop;
     }

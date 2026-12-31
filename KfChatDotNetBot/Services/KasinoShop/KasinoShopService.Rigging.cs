@@ -1,12 +1,13 @@
 using KfChatDotNetBot.Models;
+using KfChatDotNetBot.Settings;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     public async Task PrintRiggingStateAsync(CancellationToken ct = default)
     {
-        var settings = await LoadSettingsAsync(ct);
+        ct.ThrowIfCancellationRequested();
         var current = DefaultHouseEdgeModifier;
 
         if (current == 0m)
@@ -15,7 +16,15 @@ public partial class KasinoShop
             return;
         }
 
-        var step = settings.RiggingDialStep;
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopRiggingDialStep,
+            BuiltIn.Keys.KasinoShopRiggingSwitchLow,
+            BuiltIn.Keys.KasinoShopRiggingSwitchHigh
+        ]);
+        var step = settings[BuiltIn.Keys.KasinoShopRiggingDialStep].ToType<decimal>();
+        var switchLow = settings[BuiltIn.Keys.KasinoShopRiggingSwitchLow].ToType<decimal>();
+        var switchHigh = settings[BuiltIn.Keys.KasinoShopRiggingSwitchHigh].ToType<decimal>();
+
         if (step <= 0m)
         {
             await SendChatAsync($"Current rigging modifier: {current:0.####}.", autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -25,8 +34,8 @@ public partial class KasinoShop
         (int flips, decimal start)[] routes =
         [
             (0, 0m),
-            (1, settings.RiggingSwitchLow),
-            (2, settings.RiggingSwitchHigh)
+            (1, switchLow),
+            (2, switchHigh)
         ];
 
         var best = routes.OrderBy(r => r.flips + Math.Abs(current - r.start) / step).First();
@@ -48,12 +57,13 @@ public partial class KasinoShop
 
     public async Task ProcessRiggingAsync(Rigging type, decimal? keypadValue = null, bool? dialUp = null, CancellationToken ct = default)
     {
-        var settings = await LoadSettingsAsync(ct);
+        ct.ThrowIfCancellationRequested();
 
         switch (type)
         {
             case Rigging.Lever:
-                var returnsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(settings.RiggingLeverReturnMinutes);
+                var leverReturnMinutes = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopRiggingLeverReturnMinutes)).ToType<double>();
+                var returnsAt = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(leverReturnMinutes);
                 await UpdateRuntimeStateAsync(s => s.LeverReturnsAt = returnsAt, ct);
                 SignalScheduler();
                 await SendChatAsync("A lever was pulled.", autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -66,19 +76,26 @@ public partial class KasinoShop
                     return;
                 }
 
-                var newVal = keypadValue.Value > settings.RiggingKeypadNegativeOffset
-                    ? -(keypadValue.Value - settings.RiggingKeypadNegativeOffset)
+                var negativeOffset = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopRiggingKeypadNegativeOffset)).ToType<decimal>();
+                var newVal = keypadValue.Value > negativeOffset
+                    ? -(keypadValue.Value - negativeOffset)
                     : keypadValue.Value;
                 await UpdateRuntimeStateAsync(s => s.DefaultHouseEdgeModifier = newVal, ct);
                 await SendChatAsync("Keypad value accepted.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;
 
             case Rigging.Switch:
+                var switchSettings = await SettingsProvider.GetMultipleValuesAsync([
+                    BuiltIn.Keys.KasinoShopRiggingSwitchLow,
+                    BuiltIn.Keys.KasinoShopRiggingSwitchHigh
+                ]);
+                var switchLow = switchSettings[BuiltIn.Keys.KasinoShopRiggingSwitchLow].ToType<decimal>();
+                var switchHigh = switchSettings[BuiltIn.Keys.KasinoShopRiggingSwitchHigh].ToType<decimal>();
                 await UpdateRuntimeStateAsync(s =>
                 {
-                    s.DefaultHouseEdgeModifier = s.DefaultHouseEdgeModifier != settings.RiggingSwitchLow
-                        ? settings.RiggingSwitchLow
-                        : settings.RiggingSwitchHigh;
+                    s.DefaultHouseEdgeModifier = s.DefaultHouseEdgeModifier != switchLow
+                        ? switchLow
+                        : switchHigh;
                 }, ct);
                 await SendChatAsync("A switch was flipped.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;
@@ -95,9 +112,10 @@ public partial class KasinoShop
                     return;
                 }
 
+                var dialStep = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopRiggingDialStep)).ToType<decimal>();
                 await UpdateRuntimeStateAsync(s =>
                 {
-                    s.DefaultHouseEdgeModifier += dialUp.Value ? settings.RiggingDialStep : -settings.RiggingDialStep;
+                    s.DefaultHouseEdgeModifier += dialUp.Value ? dialStep : -dialStep;
                 }, ct);
                 await SendChatAsync("The dial was rotated.", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 break;

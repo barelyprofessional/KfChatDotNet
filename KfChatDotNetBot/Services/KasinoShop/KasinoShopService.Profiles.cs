@@ -1,11 +1,12 @@
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Settings;
 using Microsoft.EntityFrameworkCore;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     public async Task EnsureProfileAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
@@ -13,17 +14,12 @@ public partial class KasinoShop
         var exists = await db.KasinoShopProfiles.AnyAsync(p => p.UserId == gambler.User.Id, ct);
         if (exists) return;
 
-        var settings = await LoadSettingsAsync(ct);
-        await LoadOrCreateProfileAsync(db, gambler, settings, ct);
-        await db.SaveChangesAsync(ct);
+        await LoadOrCreateProfileAsync(db, gambler, ct);
         await SendChatAsync($"Creating profile for {gambler.User.FormatUsername()}...", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
-    private async Task<KasinoShopProfileDbModel> LoadOrCreateProfileAsync(
+    private static IQueryable<KasinoShopProfileDbModel> BuildProfileQuery(
         ApplicationDbContext db,
-        GamblerDbModel gambler,
-        ShopSettingsSnapshot settings,
-        CancellationToken ct,
         bool includeAssets = false,
         bool includeLoans = false,
         bool includeValueChanges = false)
@@ -46,18 +42,49 @@ public partial class KasinoShop
                 .Include(p => p.LoansOwed).ThenInclude(l => l.Borrower).ThenInclude(bp => bp.User);
         }
 
-        var profile = await query.FirstOrDefaultAsync(p => p.UserId == gambler.User.Id, ct);
+        return query;
+    }
+
+    private static KasinoShopProfileDbModel NormalizeProfileStateData(KasinoShopProfileDbModel profile)
+    {
+        profile.StateData ??= new KasinoShopProfileStateDataModel();
+        profile.StateData.StatTracker ??= new KasinoShopStatTrackerModel();
+        profile.StateData.StatTracker.GameStats ??= new List<KasinoShopGameWagerStatModel>();
+        profile.StateData.ShoeMarketOffers ??= new List<ShoeOfferModel>();
+        return profile;
+    }
+
+    private static async Task<KasinoShopProfileDbModel?> LoadProfileAsync(
+        ApplicationDbContext db,
+        GamblerDbModel gambler,
+        bool createIfMissing = true,
+        bool includeAssets = false,
+        bool includeLoans = false,
+        bool includeValueChanges = false,
+        CancellationToken ct = default)
+    {
+        var profile = await BuildProfileQuery(db, includeAssets, includeLoans, includeValueChanges)
+            .FirstOrDefaultAsync(p => p.UserId == gambler.User.Id, ct);
+
         if (profile != null)
         {
-            profile.StateData ??= new KasinoShopProfileStateDataModel();
-            profile.StateData.StatTracker ??= new KasinoShopStatTrackerModel();
-            profile.StateData.StatTracker.GameStats ??= new List<KasinoShopGameWagerStatModel>();
-            profile.StateData.ShoeMarketOffers ??= new List<ShoeOfferModel>();
-            return profile;
+            return NormalizeProfileStateData(profile);
         }
 
+        if (!createIfMissing)
+        {
+            return null;
+        }
+
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopDefaultKreditScore,
+            BuiltIn.Keys.KasinoShopShoePriceRanges
+        ]);
+        var defaultKreditScore = settings[BuiltIn.Keys.KasinoShopDefaultKreditScore].ToType<decimal>();
+        var shoePriceRanges = settings[BuiltIn.Keys.KasinoShopShoePriceRanges].JsonDeserialize<Dictionary<ShoeBrand, ShoePriceRangeSetting>>() ?? new();
+
         var now = DateTimeOffset.UtcNow;
-        var offers = RollShoeOffers(gambler, settings);
+        var offers = RollShoeOffers(gambler, shoePriceRanges);
         profile = new KasinoShopProfileDbModel
         {
             UserId = gambler.User.Id,
@@ -67,7 +94,7 @@ public partial class KasinoShop
             State = KasinoShopProfileStateFlags.None,
             StateData = new KasinoShopProfileStateDataModel
             {
-                KreditScore = settings.DefaultKreditScore,
+                KreditScore = defaultKreditScore,
                 HouseEdgeModifier = 0m,
                 SponsorWagerAmount = 0m,
                 SponsorWagerRequirement = 0m,
@@ -86,7 +113,32 @@ public partial class KasinoShop
             await db.Entry(profile).Reference(p => p.User).LoadAsync(ct);
         }
 
-        return profile;
+        return NormalizeProfileStateData(profile);
+    }
+
+    private static async Task<KasinoShopProfileDbModel?> LoadProfileByKfIdAsync(
+        ApplicationDbContext db,
+        int kfId,
+        bool includeAssets = false,
+        bool includeLoans = false,
+        bool includeValueChanges = false,
+        CancellationToken ct = default)
+    {
+        var profile = await BuildProfileQuery(db, includeAssets, includeLoans, includeValueChanges)
+            .FirstOrDefaultAsync(p => p.User.KfId == kfId, ct);
+
+        return profile == null ? null : NormalizeProfileStateData(profile);
+    }
+
+    private static async Task<KasinoShopProfileDbModel> LoadOrCreateProfileAsync(
+        ApplicationDbContext db,
+        GamblerDbModel gambler,
+        CancellationToken ct,
+        bool includeAssets = false,
+        bool includeLoans = false,
+        bool includeValueChanges = false)
+    {
+        return (await LoadProfileAsync(db, gambler, createIfMissing: true, includeAssets, includeLoans, includeValueChanges, ct))!;
     }
 
     private static bool IsLoanable(KasinoShopProfileStateDataModel sd, DateTimeOffset now)
@@ -117,58 +169,78 @@ public partial class KasinoShop
         return Math.Max(0, sd.SavedTolerance - daysSince);
     }
 
-    private static DateTimeOffset GetPsychosisUntil(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings)
+    private static DateTimeOffset GetPsychosisUntil(KasinoShopProfileStateDataModel sd, double psychosisClearDays)
     {
         if (!sd.LastSmokedCrack.HasValue) return DateTimeOffset.MinValue;
-        return sd.LastSmokedCrack.Value + TimeSpan.FromDays(sd.SavedTolerance + settings.PsychosisClearDays);
+        return sd.LastSmokedCrack.Value + TimeSpan.FromDays(sd.SavedTolerance + psychosisClearDays);
     }
 
-    private static bool IsPsychotic(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
-        => sd.PsychosisSince.HasValue && !HasSoberChip(sd, now) && now < GetPsychosisUntil(sd, settings);
+    private static bool IsPsychotic(KasinoShopProfileStateDataModel sd, double psychosisClearDays, DateTimeOffset now)
+        => sd.PsychosisSince.HasValue && !HasSoberChip(sd, now) && now < GetPsychosisUntil(sd, psychosisClearDays);
 
-    private static bool IsInWithdrawal(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
-        => !IsCracked(sd, now) && !IsPsychotic(sd, settings, now) && GetCrackTolerance(sd, now) > 0;
+    private static bool IsInWithdrawal(KasinoShopProfileStateDataModel sd, double psychosisClearDays, DateTimeOffset now)
+        => !IsCracked(sd, now) && !IsPsychotic(sd, psychosisClearDays, now) && GetCrackTolerance(sd, now) > 0;
 
-    private static decimal GetWithdrawalStrength(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static decimal GetWithdrawalStrength(
+        KasinoShopProfileStateDataModel sd,
+        decimal maxWithdrawal,
+        decimal withdrawalPerTolerance,
+        double weedCalm,
+        DateTimeOffset now)
     {
-        var basePenalty = Math.Min(settings.MaxWithdrawal, GetCrackTolerance(sd, now) * settings.WithdrawalPerTolerance);
-        return IsWeeded(sd, now) ? basePenalty * (decimal)settings.WeedCalm : basePenalty;
+        var basePenalty = Math.Min(maxWithdrawal, GetCrackTolerance(sd, now) * withdrawalPerTolerance);
+        return IsWeeded(sd, now) ? basePenalty * (decimal)weedCalm : basePenalty;
     }
 
-    private static double GetPsychosisLowFlipChance(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static double GetPsychosisLowFlipChance(
+        KasinoShopProfileStateDataModel sd,
+        double startLowFlipChance,
+        double lowFlipLossPerDay,
+        double minLowFlipChance,
+        DateTimeOffset now)
     {
-        if (!sd.PsychosisSince.HasValue) return settings.PsychosisStartLowFlipChance;
+        if (!sd.PsychosisSince.HasValue) return startLowFlipChance;
         var days = Math.Max(0, (now - sd.PsychosisSince.Value).TotalDays);
-        return Math.Max(settings.PsychosisMinLowFlipChance, settings.PsychosisStartLowFlipChance - settings.PsychosisLowFlipLossPerDay * days);
+        return Math.Max(minLowFlipChance, startLowFlipChance - lowFlipLossPerDay * days);
     }
 
-    private static double GetPsychosisDepth(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static double GetPsychosisDepth(KasinoShopProfileStateDataModel sd, double psychosisDeepDays, DateTimeOffset now)
     {
-        if (!sd.PsychosisSince.HasValue || settings.PsychosisDeepDays <= 0) return 0;
-        return Math.Clamp((now - sd.PsychosisSince.Value).TotalDays / settings.PsychosisDeepDays, 0, 1);
+        if (!sd.PsychosisSince.HasValue || psychosisDeepDays <= 0) return 0;
+        return Math.Clamp((now - sd.PsychosisSince.Value).TotalDays / psychosisDeepDays, 0, 1);
     }
 
-    private static decimal GetPsychosisStrength(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings)
-        => Math.Min(settings.PsychosisMaxStrength, settings.PsychosisStartStrength + settings.PsychosisStrengthPerFlip * sd.PsychosisFlips);
+    private static decimal GetPsychosisStrength(
+        KasinoShopProfileStateDataModel sd,
+        decimal maxStrength,
+        decimal startStrength,
+        decimal strengthPerFlip)
+        => Math.Min(maxStrength, startStrength + strengthPerFlip * sd.PsychosisFlips);
 
-    private static DateTimeOffset GetRecoveredAt(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static DateTimeOffset GetRecoveredAt(KasinoShopProfileStateDataModel sd, double psychosisClearDays, DateTimeOffset now)
     {
-        if (IsPsychotic(sd, settings, now)) return GetPsychosisUntil(sd, settings);
+        if (IsPsychotic(sd, psychosisClearDays, now)) return GetPsychosisUntil(sd, psychosisClearDays);
         if (!sd.LastSmokedCrack.HasValue) return now;
         return sd.LastSmokedCrack.Value + TimeSpan.FromDays(sd.SavedTolerance);
     }
 
-    private static TimeSpan GetRehabLength(KasinoShopProfileStateDataModel sd, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static TimeSpan GetRehabLength(
+        KasinoShopProfileStateDataModel sd,
+        double psychosisClearDays,
+        double minRehabDays,
+        double rehabDaysPerDose,
+        double psychosisRehabDays,
+        DateTimeOffset now)
     {
         var tolerance = GetCrackTolerance(sd, now);
-        var psychotic = IsPsychotic(sd, settings, now);
-        var length = TimeSpan.FromDays(Math.Max(settings.MinRehabDays, tolerance * settings.RehabDaysPerDose) + (psychotic ? settings.PsychosisRehabDays : 0));
-        var waiting = GetRecoveredAt(sd, settings, now) - now;
+        var psychotic = IsPsychotic(sd, psychosisClearDays, now);
+        var length = TimeSpan.FromDays(Math.Max(minRehabDays, tolerance * rehabDaysPerDose) + (psychotic ? psychosisRehabDays : 0));
+        var waiting = GetRecoveredAt(sd, psychosisClearDays, now) - now;
         if (waiting < TimeSpan.Zero) waiting = TimeSpan.Zero;
         return waiting < length ? waiting : length;
     }
 
-    private static void SyncProfileStateFlags(KasinoShopProfileDbModel profile, ShopSettingsSnapshot settings, DateTimeOffset now)
+    private static void SyncProfileStateFlags(KasinoShopProfileDbModel profile, double psychosisClearDays, DateTimeOffset now)
     {
         var sd = profile.StateData;
         var flags = KasinoShopProfileStateFlags.None;
@@ -179,7 +251,7 @@ public partial class KasinoShop
             flags |= KasinoShopProfileStateFlags.IsWeeded;
         if (IsCracked(sd, now))
             flags |= KasinoShopProfileStateFlags.IsCracked;
-        if (IsInWithdrawal(sd, settings, now))
+        if (IsInWithdrawal(sd, psychosisClearDays, now))
             flags |= KasinoShopProfileStateFlags.IsInWithdrawal;
         if (IsLoanable(sd, now))
             flags |= KasinoShopProfileStateFlags.IsLoanable;
@@ -187,7 +259,7 @@ public partial class KasinoShop
             flags |= KasinoShopProfileStateFlags.InRehab;
         if (HasSoberChip(sd, now))
             flags |= KasinoShopProfileStateFlags.HasSoberChip;
-        if (IsPsychotic(sd, settings, now))
+        if (IsPsychotic(sd, psychosisClearDays, now))
             flags |= KasinoShopProfileStateFlags.IsPsychotic;
         if (sd.PsychosisHigh)
             flags |= KasinoShopProfileStateFlags.PsychosisHigh;
@@ -226,8 +298,7 @@ public partial class KasinoShop
     public async Task<string> FormatBalanceAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
         return await FormatBalanceTextAsync(profile.KryptoBalance, outstanding);
     }
@@ -240,8 +311,7 @@ public partial class KasinoShop
     public async Task SetDifficultyAsync(GamblerDbModel gambler, string difficulty, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         profile.Difficulty = difficulty;
         await db.SaveChangesAsync(ct);
     }
@@ -260,8 +330,7 @@ public partial class KasinoShop
     public async Task UpdateGamblerAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
 
         if (profile.LastGamblerId == gambler.Id)
         {
@@ -277,8 +346,7 @@ public partial class KasinoShop
     public async Task<(bool Met, decimal Remaining)> GetWagerRequirementStatusAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         var wagered = profile.StateData.SponsorWagerAmount ?? 0m;
         var required = profile.StateData.SponsorWagerRequirement ?? 0m;
         var remaining = Math.Max(0m, required - wagered);
@@ -288,43 +356,74 @@ public partial class KasinoShop
     public async Task<decimal> GetHouseEdgeModifierAsync(GamblerDbModel gambler, decimal wager, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await db.KasinoShopProfiles
+        var profile = await BuildProfileQuery(db, includeAssets: true)
             .AsNoTracking()
-            .Include(p => p.Assets)
-            .ThenInclude(a => a.Investment)
             .FirstOrDefaultAsync(p => p.UserId == gambler.User.Id, ct);
 
         if (profile == null) return DefaultHouseEdgeModifier;
 
+        NormalizeProfileStateData(profile);
         var now = DateTimeOffset.UtcNow;
         var sd = profile.StateData;
 
-        if (IsPsychotic(sd, settings, now))
+        var psychosisClearDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopPsychosisClearDays)).ToType<double>();
+        if (IsPsychotic(sd, psychosisClearDays, now))
         {
+            var psySettings = await SettingsProvider.GetMultipleValuesAsync([
+                BuiltIn.Keys.KasinoShopPsychosisTinyBetRatio,
+                BuiltIn.Keys.KasinoShopPsychosisMaxStrength,
+                BuiltIn.Keys.KasinoShopPsychosisStartStrength,
+                BuiltIn.Keys.KasinoShopPsychosisStrengthPerFlip
+            ]);
+            var tinyBetRatio = psySettings[BuiltIn.Keys.KasinoShopPsychosisTinyBetRatio].ToType<decimal>();
+            var maxStrength = psySettings[BuiltIn.Keys.KasinoShopPsychosisMaxStrength].ToType<decimal>();
+            var startStrength = psySettings[BuiltIn.Keys.KasinoShopPsychosisStartStrength].ToType<decimal>();
+            var strengthPerFlip = psySettings[BuiltIn.Keys.KasinoShopPsychosisStrengthPerFlip].ToType<decimal>();
+
             var high = sd.PsychosisHigh
                 ? wager <= sd.PsychosisUsualBet * sd.PsychosisPatience
-                : sd.PsychosisBaited && wager <= sd.PsychosisUsualBet * settings.PsychosisTinyBetRatio;
-            var strength = GetPsychosisStrength(sd, settings);
+                : sd.PsychosisBaited && wager <= sd.PsychosisUsualBet * tinyBetRatio;
+            var strength = GetPsychosisStrength(sd, maxStrength, startStrength, strengthPerFlip);
             return DefaultHouseEdgeModifier + (high ? strength : -strength);
         }
+
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopSkinBuffs
+        ]);
+        var skinBuffs = settings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
 
         decimal drugs = 0m;
         if (IsCracked(sd, now))
         {
-            drugs = settings.CrackWinRateBonus * Math.Min(sd.CrackHighDoses, settings.MaxCrackStack);
+            var crackSettings = await SettingsProvider.GetMultipleValuesAsync([
+                BuiltIn.Keys.KasinoShopCrackWinRateBonus,
+                BuiltIn.Keys.KasinoShopMaxCrackStack
+            ]);
+            var crackBonus = crackSettings[BuiltIn.Keys.KasinoShopCrackWinRateBonus].ToType<decimal>();
+            var maxCrackStack = crackSettings[BuiltIn.Keys.KasinoShopMaxCrackStack].ToType<int>();
+            drugs = crackBonus * Math.Min(sd.CrackHighDoses, maxCrackStack);
         }
-        else if (IsInWithdrawal(sd, settings, now))
+        else if (IsInWithdrawal(sd, psychosisClearDays, now))
         {
-            drugs = -GetWithdrawalStrength(sd, settings, now);
+            var wdSettings = await SettingsProvider.GetMultipleValuesAsync([
+                BuiltIn.Keys.KasinoShopMaxWithdrawal,
+                BuiltIn.Keys.KasinoShopWithdrawalPerTolerance,
+                BuiltIn.Keys.KasinoShopWeedCalm
+            ]);
+            drugs = -GetWithdrawalStrength(
+                sd,
+                wdSettings[BuiltIn.Keys.KasinoShopMaxWithdrawal].ToType<decimal>(),
+                wdSettings[BuiltIn.Keys.KasinoShopWithdrawalPerTolerance].ToType<decimal>(),
+                wdSettings[BuiltIn.Keys.KasinoShopWeedCalm].ToType<double>(),
+                now);
         }
 
-        if (IsWeeded(sd, now) && !IsInWithdrawal(sd, settings, now))
+        if (IsWeeded(sd, now) && !IsInWithdrawal(sd, psychosisClearDays, now))
         {
-            drugs += settings.WeedWinRateBonus;
+            drugs += (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopWeedWinRateBonus)).ToType<decimal>();
         }
 
-        drugs += GetSkinBonus(profile, profile.Assets, SkinBuff.WinRate, settings);
+        drugs += GetSkinBonus(profile, profile.Assets, SkinBuff.WinRate, skinBuffs);
         return DefaultHouseEdgeModifier + drugs;
     }
 
@@ -337,10 +436,9 @@ public partial class KasinoShop
         }
 
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
 
         if (amount > profile.KryptoBalance)
@@ -374,10 +472,9 @@ public partial class KasinoShop
         }
 
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         var trackedGambler = await db.Gamblers.FirstOrDefaultAsync(g => g.Id == gambler.Id, ct)
             ?? throw new InvalidOperationException($"Gambler ID {gambler.Id} not found.");
 
@@ -456,22 +553,22 @@ public partial class KasinoShop
         return gambler.Balance;
     }
 
-    private static int GetSponsorLevel(decimal sponsorXp, ShopSettingsSnapshot settings)
-        => settings.SponsorLevels.Count(l => sponsorXp >= l.Xp);
+    private static int GetSponsorLevel(decimal sponsorXp, List<SponsorLevelSettingEntry> sponsorLevels)
+        => sponsorLevels.Count(l => sponsorXp >= l.Xp);
 
-    private static decimal GetSponsorBonus(decimal sponsorXp, ShopSettingsSnapshot settings)
+    private static decimal GetSponsorBonus(decimal sponsorXp, List<SponsorLevelSettingEntry> sponsorLevels)
     {
-        if (settings.SponsorLevels.Count == 0) return 0m;
-        var level = GetSponsorLevel(sponsorXp, settings);
+        if (sponsorLevels.Count == 0) return 0m;
+        var level = GetSponsorLevel(sponsorXp, sponsorLevels);
         if (level <= 0) return 0m;
-        var index = Math.Min(level, settings.SponsorLevels.Count) - 1;
-        return settings.SponsorLevels[index].Bonus;
+        var index = Math.Min(level, sponsorLevels.Count) - 1;
+        return sponsorLevels[index].Bonus;
     }
 
-    private static string FormatSponsorProgress(decimal sponsorXp, ShopSettingsSnapshot settings)
+    private static string FormatSponsorProgress(decimal sponsorXp, List<SponsorLevelSettingEntry> sponsorLevels)
     {
-        var level = GetSponsorLevel(sponsorXp, settings);
-        var next = level < settings.SponsorLevels.Count ? $" / {settings.SponsorLevels[level].Xp:N0}" : "";
+        var level = GetSponsorLevel(sponsorXp, sponsorLevels);
+        var next = level < sponsorLevels.Count ? $" / {sponsorLevels[level].Xp:N0}" : "";
         return $"Sponsor level {level} ({sponsorXp:N0}{next} XP)";
     }
 
@@ -488,14 +585,14 @@ public partial class KasinoShop
         KasinoShopProfileDbModel profile,
         IEnumerable<KasinoShopProfileAssetDbModel> assets,
         SkinBuff buff,
-        ShopSettingsSnapshot settings)
+        Dictionary<string, SkinBuffSettingEntry> skinBuffs)
     {
         var skin = GetEquippedSkin(profile, assets);
         if (skin == null) return 0m;
 
         var extra = GetSkinExtra(skin);
         if (extra == null || string.IsNullOrEmpty(extra.Tag)) return 0m;
-        if (!settings.SkinBuffs.TryGetValue(extra.Tag, out var entry)) return 0m;
+        if (!skinBuffs.TryGetValue(extra.Tag, out var entry)) return 0m;
 
         if (entry.Buff == SkinBuff.Rigged && buff == SkinBuff.WinRate)
         {
@@ -519,7 +616,6 @@ public partial class KasinoShop
         ApplicationDbContext db,
         KasinoShopProfileDbModel profile,
         decimal kasinoBalance,
-        ShopSettingsSnapshot settings,
         DateTimeOffset now,
         CancellationToken ct)
     {
@@ -527,7 +623,7 @@ public partial class KasinoShop
         decimal assetsTotal = 0m;
         foreach (var asset in profile.Assets)
         {
-            await ApplyPendingInterestAndTaxesAsync(db, asset, settings, now, ct);
+            await ApplyPendingInterestAndTaxesAsync(db, asset, now, ct);
             assetsTotal += asset.CurrentValue;
         }
         return GetNetKryptoBalance(profile.KryptoBalance, outstanding) + kasinoBalance + assetsTotal;

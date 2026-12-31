@@ -1,10 +1,13 @@
+using System.Text.Json;
 using KfChatDotNetBot.Extensions;
+using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
+using KfChatDotNetBot.Settings;
 using Microsoft.EntityFrameworkCore;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     private static readonly TimeSpan MaxSchedulerWait = TimeSpan.FromMinutes(30);
 
@@ -42,7 +45,6 @@ public partial class KasinoShop
     private async Task<TimeSpan> ProcessDueTasksAndGetNextWaitAsync(CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
-        var settings = await LoadSettingsAsync(ct);
         var state = await SnapshotRuntimeStateAsync(ct);
         var nextDeadline = now + MaxSchedulerWait;
 
@@ -69,7 +71,7 @@ public partial class KasinoShop
         }
 
         // 2. Active car shifts (persisted in SQLite)
-        var nextShiftDeadline = await ProcessDueCarShiftsAsync(now, settings, ct);
+        var nextShiftDeadline = await ProcessDueCarShiftsAsync(now, ct);
         ConsiderDeadline(nextShiftDeadline);
 
         // 3. Respect initial startup delay before running passive room polls
@@ -79,11 +81,18 @@ public partial class KasinoShop
             return nextDeadline - now;
         }
 
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopTaxCheckIntervalHours,
+            BuiltIn.Keys.KasinoShopPsychosisPollMinutes
+        ]);
+        var taxCheckIntervalHours = settings[BuiltIn.Keys.KasinoShopTaxCheckIntervalHours].ToType<double>();
+        var psychosisPollMinutes = settings[BuiltIn.Keys.KasinoShopPsychosisPollMinutes].ToType<double>();
+
         // 4. Tax collection & foreclosure poll (persisted in Redis)
         if (!state.NextTaxCollectionAt.HasValue || now >= state.NextTaxCollectionAt.Value)
         {
-            await RunTaxCollectionOnceAsync(settings, ct);
-            var nextTax = now + TimeSpan.FromHours(Math.Max(0.1, settings.TaxCheckIntervalHours));
+            await RunTaxCollectionOnceAsync(ct);
+            var nextTax = now + TimeSpan.FromHours(Math.Max(0.1, taxCheckIntervalHours));
             await UpdateRuntimeStateAsync(s => s.NextTaxCollectionAt = nextTax, ct);
             ConsiderDeadline(nextTax);
         }
@@ -95,8 +104,8 @@ public partial class KasinoShop
         // 5. Passive psychosis & apology tour poll (persisted in Redis)
         if (!state.NextPsychosisPollAt.HasValue || now >= state.NextPsychosisPollAt.Value)
         {
-            await RunPsychosisPollOnceAsync(settings, ct);
-            var nextPsychosis = now + TimeSpan.FromMinutes(Math.Max(1.0, settings.PsychosisPollMinutes));
+            await RunPsychosisPollOnceAsync(ct);
+            var nextPsychosis = now + TimeSpan.FromMinutes(Math.Max(1.0, psychosisPollMinutes));
             await UpdateRuntimeStateAsync(s => s.NextPsychosisPollAt = nextPsychosis, ct);
             ConsiderDeadline(nextPsychosis);
         }
@@ -108,7 +117,7 @@ public partial class KasinoShop
         return nextDeadline - DateTimeOffset.UtcNow;
     }
 
-    private async Task<DateTimeOffset?> ProcessDueCarShiftsAsync(DateTimeOffset now, ShopSettingsSnapshot settings, CancellationToken ct)
+    private async Task<DateTimeOffset?> ProcessDueCarShiftsAsync(DateTimeOffset now, CancellationToken ct)
     {
         await using var db = new ApplicationDbContext();
         var activeCars = await db.KasinoShopAssets
@@ -117,6 +126,9 @@ public partial class KasinoShop
             .Select(a => new { a.Id, a.Extra })
             .ToListAsync(ct);
 
+        if (activeCars.Count == 0) return null;
+
+        var workShiftHours = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopWorkShiftHours)).ToType<double>();
         DateTimeOffset? earliestRemaining = null;
         var dueIds = new List<int>();
 
@@ -124,9 +136,9 @@ public partial class KasinoShop
         {
             var extra = string.IsNullOrEmpty(car.Extra)
                 ? null
-                : System.Text.Json.JsonSerializer.Deserialize<Models.CarExtraData>(car.Extra, JsonOptions);
+                : JsonSerializer.Deserialize<CarExtraData>(car.Extra);
 
-            var endsAt = extra?.ShiftEndsAt ?? (extra?.LastWorked + TimeSpan.FromHours(settings.WorkShiftHours));
+            var endsAt = extra?.ShiftEndsAt ?? (extra?.LastWorked + TimeSpan.FromHours(workShiftHours));
             if (!endsAt.HasValue || now >= endsAt.Value)
             {
                 dueIds.Add(car.Id);
@@ -152,7 +164,7 @@ public partial class KasinoShop
         return earliestRemaining;
     }
 
-    private async Task RunTaxCollectionOnceAsync(ShopSettingsSnapshot settings, CancellationToken ct)
+    private async Task RunTaxCollectionOnceAsync(CancellationToken ct)
     {
         await using var db = new ApplicationDbContext();
         var now = DateTimeOffset.UtcNow;
@@ -166,7 +178,7 @@ public partial class KasinoShop
         var foreclosedMessages = new List<string>();
         foreach (var house in houses)
         {
-            await ApplyPendingInterestAndTaxesAsync(db, house, settings, now, ct);
+            await ApplyPendingInterestAndTaxesAsync(db, house, now, ct);
             if (house.Investment?.InForeclosure == true)
             {
                 foreclosedMessages.Add($"{house.Profile.User.FormatUsername()}'s {house.Name} has been foreclosed on by the kasino to pay for unpaid property taxes.");
@@ -182,11 +194,17 @@ public partial class KasinoShop
         }
     }
 
-    private async Task RunPsychosisPollOnceAsync(ShopSettingsSnapshot settings, CancellationToken ct)
+    private async Task RunPsychosisPollOnceAsync(CancellationToken ct)
     {
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopPsychosisAnnounceHours,
+            BuiltIn.Keys.KasinoShopPsychosisClearDays
+        ]);
+        var announceCooldown = TimeSpan.FromHours(settings[BuiltIn.Keys.KasinoShopPsychosisAnnounceHours].ToType<double>());
+        var psychosisClearDays = settings[BuiltIn.Keys.KasinoShopPsychosisClearDays].ToType<double>();
+
         await using var db = new ApplicationDbContext();
         var now = DateTimeOffset.UtcNow;
-        var announceCooldown = TimeSpan.FromHours(settings.PsychosisAnnounceHours);
 
         var profiles = await db.KasinoShopProfiles
             .Include(p => p.User)
@@ -196,12 +214,13 @@ public partial class KasinoShop
         var changed = false;
         foreach (var profile in profiles)
         {
-            if (await ApologyTourAsync(profile, settings, now))
+            NormalizeProfileStateData(profile);
+            if (await ApologyTourAsync(profile, now, ct))
             {
                 changed = true;
             }
 
-            if (!IsPsychotic(profile.StateData, settings, now) || InRehab(profile.StateData, now))
+            if (!IsPsychotic(profile.StateData, psychosisClearDays, now) || InRehab(profile.StateData, now))
             {
                 continue;
             }
@@ -211,7 +230,7 @@ public partial class KasinoShop
                 continue;
             }
 
-            await AnnouncePsychosisAsync(db, profile, profile.User.KfUsername, settings, now, ct);
+            await AnnouncePsychosisAsync(db, profile, profile.User.KfUsername, now, ct);
             changed = true;
         }
 

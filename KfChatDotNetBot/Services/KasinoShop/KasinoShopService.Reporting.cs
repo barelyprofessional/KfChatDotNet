@@ -1,11 +1,11 @@
 using KfChatDotNetBot.Extensions;
 using KfChatDotNetBot.Models;
 using KfChatDotNetBot.Models.DbModels;
-using Microsoft.EntityFrameworkCore;
+using KfChatDotNetBot.Settings;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     public async Task RecordWagerAsync(
         GamblerDbModel gambler,
@@ -16,8 +16,7 @@ public partial class KasinoShop
         CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct, includeAssets: true);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
         var now = DateTimeOffset.UtcNow;
         var sd = profile.StateData;
 
@@ -30,15 +29,23 @@ public partial class KasinoShop
         stat.TotalWagered += wager;
         stat.NetProfit += netEffect;
 
+        Dictionary<string, SkinBuffSettingEntry>? skinBuffs = null;
         if (profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
         {
-            var oldLevel = GetSponsorLevel(sd.SponsorXp, settings);
-            var xpBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.SponsorXp, settings);
+            var sponsorSettings = await SettingsProvider.GetMultipleValuesAsync([
+                BuiltIn.Keys.KasinoShopSponsorLevels,
+                BuiltIn.Keys.KasinoShopSkinBuffs
+            ]);
+            var sponsorLevels = sponsorSettings[BuiltIn.Keys.KasinoShopSponsorLevels].JsonDeserialize<List<SponsorLevelSettingEntry>>() ?? [];
+            skinBuffs = sponsorSettings[BuiltIn.Keys.KasinoShopSkinBuffs].JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
+
+            var oldLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
+            var xpBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.SponsorXp, skinBuffs);
             sd.SponsorXp += wager * (1m + xpBonus);
-            var newLevel = GetSponsorLevel(sd.SponsorXp, settings);
+            var newLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
             if (newLevel > oldLevel)
             {
-                var bonus = GetSponsorBonus(sd.SponsorXp, settings);
+                var bonus = GetSponsorBonus(sd.SponsorXp, sponsorLevels);
                 await SendChatAsync(
                     $"{gambler.User.FormatUsername()}, you reached sponsor level {newLevel}! Your daily sponsor bonus is now {await bonus.FormatKasinoCurrencyAsync()}.",
                     autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -62,27 +69,43 @@ public partial class KasinoShop
             }
         }
 
+        var psychosisClearDays = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopPsychosisClearDays)).ToType<double>();
         var shouldSmash = false;
-        if (IsPsychotic(sd, settings, now))
+        if (IsPsychotic(sd, psychosisClearDays, now))
         {
-            var flipped = RollPsychosis(profile, profile.Assets, settings, wager, now);
-            var calm = (IsWeeded(sd, now) ? settings.WeedCalm : 1.0) * (1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, settings));
-            var quoteChance = flipped ? settings.PsychosisFlipQuoteChance : netEffect < 0 ? settings.PsychosisLossQuoteChance : 0.0;
+            var psySettings = await SettingsProvider.GetMultipleValuesAsync([
+                BuiltIn.Keys.KasinoShopWeedCalm,
+                BuiltIn.Keys.KasinoShopPsychosisFlipQuoteChance,
+                BuiltIn.Keys.KasinoShopPsychosisLossQuoteChance,
+                BuiltIn.Keys.KasinoShopPsychosisBigLossSmashChance,
+                BuiltIn.Keys.KasinoShopPsychosisSmashChance
+            ]);
+            skinBuffs ??= (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopSkinBuffs)).JsonDeserialize<Dictionary<string, SkinBuffSettingEntry>>() ?? new();
+
+            var weedCalm = psySettings[BuiltIn.Keys.KasinoShopWeedCalm].ToType<double>();
+            var flipQuoteChance = psySettings[BuiltIn.Keys.KasinoShopPsychosisFlipQuoteChance].ToType<double>();
+            var lossQuoteChance = psySettings[BuiltIn.Keys.KasinoShopPsychosisLossQuoteChance].ToType<double>();
+            var bigLossSmashChance = psySettings[BuiltIn.Keys.KasinoShopPsychosisBigLossSmashChance].ToType<double>();
+            var smashChanceBase = psySettings[BuiltIn.Keys.KasinoShopPsychosisSmashChance].ToType<double>();
+
+            var flipped = await RollPsychosisAsync(profile, profile.Assets, skinBuffs, wager, psychosisClearDays, now, ct);
+            var calm = (IsWeeded(sd, now) ? weedCalm : 1.0) * (1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, skinBuffs));
+            var quoteChance = flipped ? flipQuoteChance : netEffect < 0 ? lossQuoteChance : 0.0;
 
             if (Money.GetRandomDouble(gambler) < quoteChance * calm)
             {
-                await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, settings, now, ct);
+                await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, ct);
             }
             else
             {
-                QueuePsychosisWhisper(profile, settings, netEffect, now);
+                await SendWhisperAsync(profile, netEffect, now, ct);
             }
 
             if (netEffect < 0 && CanSmash(profile.Assets))
             {
                 var smashChance = wager > newBalance / 10m
-                    ? settings.PsychosisBigLossSmashChance * calm
-                    : settings.PsychosisSmashChance * calm;
+                    ? bigLossSmashChance * calm
+                    : smashChanceBase * calm;
                 if (Money.GetRandomDouble(gambler) <= smashChance)
                 {
                     shouldSmash = true;
@@ -90,7 +113,7 @@ public partial class KasinoShop
             }
         }
 
-        SyncProfileStateFlags(profile, settings, now);
+        SyncProfileStateFlags(profile, psychosisClearDays, now);
         await db.SaveChangesAsync(ct);
 
         if (shouldSmash)
@@ -101,17 +124,18 @@ public partial class KasinoShop
 
     public async Task RecordTransferAsync(GamblerDbModel sender, GamblerDbModel recipient, decimal amount, CancellationToken ct = default)
     {
-        await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
+        var juicerKreditRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopJuicerKreditRatio)).ToType<decimal>();
 
-        var recipientProfile = await LoadOrCreateProfileAsync(db, recipient, settings, ct);
+        await using var db = new ApplicationDbContext();
+
+        var recipientProfile = await LoadOrCreateProfileAsync(db, recipient, ct);
         recipientProfile.StateData.StatTracker.TotalDeposited += amount;
 
         var senderProfile = sender.User.Id == recipient.User.Id
             ? recipientProfile
-            : await LoadOrCreateProfileAsync(db, sender, settings, ct);
+            : await LoadOrCreateProfileAsync(db, sender, ct);
         senderProfile.StateData.StatTracker.TotalWithdrawn += amount;
-        senderProfile.StateData.KreditScore += amount * settings.JuicerKreditRatio;
+        senderProfile.StateData.KreditScore += amount * juicerKreditRatio;
 
         await db.SaveChangesAsync(ct);
     }
@@ -119,8 +143,7 @@ public partial class KasinoShop
     public async Task RecordLossbackAsync(GamblerDbModel gambler, decimal amount, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
         profile.StateData.StatTracker.TotalLossback += amount;
         await db.SaveChangesAsync(ct);
     }
@@ -128,8 +151,7 @@ public partial class KasinoShop
     public async Task PrintRtpAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
-        var settings = await LoadSettingsAsync(ct);
-        var profile = await LoadOrCreateProfileAsync(db, gambler, settings, ct);
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
 
         var stats = profile.StateData.StatTracker.GameStats;
         var totalWagered = stats.Sum(s => s.TotalWagered);

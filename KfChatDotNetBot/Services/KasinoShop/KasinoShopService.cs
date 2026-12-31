@@ -1,21 +1,16 @@
-using System.Text.Json;
 using KfChatDotNetBot.Models;
+using KfChatDotNetBot.Settings;
 using NLog;
 
-namespace KfChatDotNetBot.Services;
+namespace KfChatDotNetBot.Services.KasinoShop;
 
 /// <summary>
 /// Database-backed KasinoShop service managing profiles, assets, investments, loans,
 /// substances, psychosis, rigging, and persistent scheduled tasks.
 /// </summary>
-public partial class KasinoShop
+public partial class KasinoShopService
 {
     private const string RedisStateKey = "Shop:State";
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
 
     private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
@@ -34,7 +29,7 @@ public partial class KasinoShop
     /// </summary>
     public decimal DefaultHouseEdgeModifier { get; private set; }
 
-    public KasinoShop(ChatBot bot, CancellationToken cancellationToken = default)
+    public KasinoShopService(ChatBot bot, CancellationToken cancellationToken = default)
     {
         _bot = bot ?? throw new ArgumentNullException(nameof(bot));
         _cancellationToken = cancellationToken;
@@ -48,9 +43,17 @@ public partial class KasinoShop
     {
         if (_initialized) return;
 
-        var settings = await LoadSettingsAsync(ct);
+        var settings = await SettingsProvider.GetMultipleValuesAsync([
+            BuiltIn.Keys.KasinoShopStartupDelaySeconds,
+            BuiltIn.Keys.KasinoShopTaxCheckIntervalHours,
+            BuiltIn.Keys.KasinoShopPsychosisPollMinutes
+        ]);
+        var startupDelaySeconds = settings[BuiltIn.Keys.KasinoShopStartupDelaySeconds].ToType<int>();
+        var taxCheckIntervalHours = settings[BuiltIn.Keys.KasinoShopTaxCheckIntervalHours].ToType<double>();
+        var psychosisPollMinutes = settings[BuiltIn.Keys.KasinoShopPsychosisPollMinutes].ToType<double>();
+
         var now = DateTimeOffset.UtcNow;
-        _pollReadyAt = now + TimeSpan.FromSeconds(Math.Max(0, settings.StartupDelaySeconds));
+        _pollReadyAt = now + TimeSpan.FromSeconds(Math.Max(0, startupDelaySeconds));
 
         await _stateLock.WaitAsync(ct);
         try
@@ -64,12 +67,12 @@ public partial class KasinoShop
             var dirty = false;
             if (_runtimeState.NextTaxCollectionAt == null)
             {
-                _runtimeState.NextTaxCollectionAt = now + TimeSpan.FromHours(settings.TaxCheckIntervalHours);
+                _runtimeState.NextTaxCollectionAt = now + TimeSpan.FromHours(taxCheckIntervalHours);
                 dirty = true;
             }
             if (_runtimeState.NextPsychosisPollAt == null)
             {
-                _runtimeState.NextPsychosisPollAt = now + TimeSpan.FromMinutes(settings.PsychosisPollMinutes);
+                _runtimeState.NextPsychosisPollAt = now + TimeSpan.FromMinutes(psychosisPollMinutes);
                 dirty = true;
             }
 
@@ -86,6 +89,12 @@ public partial class KasinoShop
         {
             _stateLock.Release();
         }
+    }
+
+    public async Task<decimal> GetMinimumWithdrawAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopMinWithdrawAmount)).ToType<decimal>();
     }
 
     private async Task<KasinoShopStateModel?> LoadRedisStateAsync()
@@ -176,11 +185,16 @@ public partial class KasinoShop
     private Task<SentMessageTrackerModel> SendRoomAsync(string message, TimeSpan? autoDeleteAfter = null)
         => _bot.SendChatMessageAsync(message, autoDeleteAfter: autoDeleteAfter, roomUuid: _bot.RoomUuid);
 
-    private async Task SendPrivatelyAsync(int kfId, string message)
+    private async Task SendPrivatelyAsync(int kfId, string message, CancellationToken ct = default)
     {
         try
         {
+            ct.ThrowIfCancellationRequested();
             await _bot.SendDirectMessageAsync(kfId, message);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Cancelled before sending
         }
         catch (Exception e)
         {
