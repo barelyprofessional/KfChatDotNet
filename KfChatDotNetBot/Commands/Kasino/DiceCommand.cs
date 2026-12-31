@@ -92,6 +92,11 @@ public class DiceCommand : ICommand
                 BuiltIn.Keys.KiwiFarmsGreenColor, BuiltIn.Keys.KiwiFarmsRedColor
             ]);
         // print dice game slider
+        if (rolled < .5 && rolled > 1 - HouseEdge / 2)
+        {
+            //you already would have won, but the number is below 50, so add 50 to make it higher. this is only applicable on rigged rolls
+            rolled += .5;
+        }
         await botInstance.SendChatMessageAsync($"{ConstructDiceGameOutput(rolled, HouseEdge)}", autoDeleteAfter: cleanupDelay);
         decimal newBalance;
         if (rolled > 1 - HouseEdge / 2)
