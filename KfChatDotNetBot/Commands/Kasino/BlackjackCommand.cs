@@ -157,7 +157,14 @@ public class BlackjackCommand : ICommand
         }
 
         // Deal initial hands
-        var deck = BlackjackHelper.CreateDeck(gambler);
+        //KasinoShop stuff
+        decimal rigging = 0;
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            rigging = botInstance.BotServices.KasinoShop.Gambler_Profiles[user.KfId].GetHouseEdgeModifier(wager);
+        }
+        var deck = BlackjackHelper.CreateRiggedDeck(gambler, rigging);
         var playerHand = new List<Card> { deck[0], deck[2] };
         var dealerHand = new List<Card> { deck[1], deck[3] };
         deck.RemoveRange(0, 4);
@@ -538,11 +545,18 @@ public class BlackjackCommand : ICommand
         var balanceAdjustment = totalEffect + wager.WagerAmount;
         var newBalance = await Money.ModifyBalanceAsync(gambler.Id, balanceAdjustment,
             TransactionSourceEventType.Gambling, $"Blackjack outcome from wager {wager.Id}", null, ctx);
-
+        
         await botInstance.SendChatMessageAsync(
             await BlackjackDisplay.FinalResult(
                 user, results, gameState.DealerHand, dealerValue,
                 totalEffect, newBalance, isSplitGame, colors.Green, colors.Red), autoDeleteAfter: cleanupDelay);
+        //Kasino Shop stuff----------------------------------------------------------------------
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Blackjack, wager.WagerAmount, totalEffect, newBalance);
+        }
+        //---------------------------------------------------------------------------------------
     }
 
 
@@ -554,6 +568,13 @@ public class BlackjackCommand : ICommand
 
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()}, your blackjack game timed out and you forfeited {await wager.WagerAmount.FormatKasinoCurrencyAsync()}", autoDeleteAfter: cleanupDelay);
+        //Kasino Shop stuff----------------------------------------------------------------------
+        if (botInstance.BotServices.KasinoShop != null)
+        {
+            await GlobalShopFunctions.CheckProfile(botInstance, user, gambler);
+            await botInstance.BotServices.KasinoShop.ProcessWagerTracking(gambler, WagerGame.Blackjack, wager.WagerAmount, -wager.WagerAmount, gambler.Balance);
+        }
+        //---------------------------------------------------------------------------------------
     }
 }
 
