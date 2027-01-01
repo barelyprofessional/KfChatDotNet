@@ -105,7 +105,7 @@ public class ShopGlobalLoanResetCommand : ICommand
 [ShopCommand]
 public class ShopHelpCommand : ICommand
 {
-    private const string KasinoShopHelpLink = "https://i.ddos.lgbt/raw/pgTFLJ.html";
+    private const string KasinoShopHelpLink = "https://bossmanjack.net/ShopHelp.html";
 
     public List<Regex> Patterns =>
     [
