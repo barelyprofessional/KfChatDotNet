@@ -128,7 +128,10 @@ public class ShopHelpCommand : ICommand
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.EnsureProfileAsync(gambler, ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.SendChatMessageAsync(
             $"{user.FormatUsername()} - Kasino Shop Help Tool: {KasinoShopHelpLink}",
             autoDeleteAfter: TimeSpan.FromSeconds(15));
@@ -160,7 +163,10 @@ public class ShopSetDifficultyCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("betstr", out var betstr))
         {
             await botInstance.SendChatMessageAsync(
@@ -272,8 +278,8 @@ public class ShopListCommand : ICommand
     public TimeSpan Timeout => TimeSpan.FromSeconds(30);
     public RateLimitOptionsModel? RateLimitOptions => new RateLimitOptionsModel
     {
-        MaxInvocations = 1,
-        Window = TimeSpan.FromSeconds(120)
+        MaxInvocations = 2,
+        Window = TimeSpan.FromSeconds(60)
     };
 
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
@@ -287,7 +293,10 @@ public class ShopListCommand : ICommand
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !list <loans|assets|investments|rtp>", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         switch (choice.Value.ToLowerInvariant())
         {
             case "loans":
@@ -331,13 +340,16 @@ public class ShopSellCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("id", out var id) || !id.Value.TryParseInt(out var item))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, need a valid item ID of the item you want to sell. !sell <id>", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
-
+        
         await botInstance.BotServices.KasinoShop!.ProcessAssetSaleAsync(gambler, item, ctx);
     }
 }
@@ -390,6 +402,10 @@ public class StopBegCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessStopBegAsync(gambler, ctx);
     }
 }
@@ -417,7 +433,10 @@ public class LoanCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("receiver", out var receiver) || !arguments.TryGetValue("amount", out var amount))
         {
             await shop.PrintLoansListAsync(gambler, ctx);
@@ -462,7 +481,10 @@ public class RepaymentCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("receiver", out var receiver) || !arguments.TryGetValue("amount", out var amount))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, not enough arguments. !repay <id> <amount>", autoDeleteAfter: TimeSpan.FromSeconds(10));
@@ -512,7 +534,10 @@ public class ShopSmashableCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("num", out var num))
         {
             await shop.PrintSmashableShopAsync(gambler, ctx);
@@ -552,7 +577,10 @@ public class PayTaxesCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("amount", out var amount))
         {
             var taxedAssets = await shop.GetTaxedAssetsAsync(gambler, ctx);
@@ -605,7 +633,10 @@ public class ShopInvestmentsCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("num", out var num))
         {
             await shop.PrintInvestmentPricesAsync(ctx);
@@ -655,6 +686,10 @@ public class ShopUpdateGamblerCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.UpdateGamblerAsync(gambler, ctx);
     }
 }
@@ -684,6 +719,10 @@ public class ShopShoeCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
 
@@ -730,6 +769,10 @@ public class ShopCaseCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
 
@@ -766,6 +809,10 @@ public class ShopEquipCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
 
@@ -803,7 +850,10 @@ public class ShopStakeCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("amount", out var amount))
         {
             await botInstance.SendChatMessageAsync(
@@ -852,7 +902,10 @@ public class ShopUnstakeCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         var containsId = arguments.TryGetValue("id", out var id);
         var containsAmount = arguments.TryGetValue("amount", out var amount);
         var containsAll = arguments.TryGetValue("all", out _);
@@ -914,6 +967,7 @@ public class SmashCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        
         var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessSmashAsync(gambler, ctx);
     }
@@ -940,6 +994,10 @@ public class SponsorShipCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessSponsorshipAsync(gambler, ctx);
     }
 }
@@ -965,6 +1023,10 @@ public class SponsorShipBonusCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessSponsorBonusAsync(gambler, ctx);
     }
 }
@@ -990,6 +1052,10 @@ public class EndSponsorShipCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessSponsorshipEndAsync(gambler, ctx);
     }
 }
@@ -1016,6 +1082,10 @@ public class PsychosisCheckCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.CheckPsychosisAsync(gambler, ctx);
     }
 }
@@ -1042,6 +1112,10 @@ public class ShopRehabCommand : ICommand
         GroupCollection arguments, CancellationToken ctx)
     {
         var gambler = await user.GetGamblerAsync(ct: ctx);
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessRehabAsync(gambler, arguments.TryGetValue("confirm", out _), ctx);
     }
 }
@@ -1077,7 +1151,10 @@ public class ShopDrugsCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (arguments.TryGetValue("relapse", out _))
         {
             if (arguments.TryGetValue("confirm", out _))
@@ -1215,7 +1292,10 @@ public class ShopCarCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (arguments.TryGetValue("num", out var num))
         {
             if (!num.Value.TryParseInt(out var carIndex))
@@ -1297,7 +1377,10 @@ public class ShopDepositCommand : ICommand
     {
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("amount", out var amount))
         {
             await shop.PrintBalanceAsync(gambler, ctx);
@@ -1338,6 +1421,10 @@ public class ShopCarJobCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         var gambler = await user.GetGamblerAsync(ct: ctx);
         await botInstance.BotServices.KasinoShop!.ProcessWorkJobAsync(gambler, ctx);
     }
@@ -1367,7 +1454,10 @@ public class ShopWithdrawCommand : ICommand
         var shop = botInstance.BotServices.KasinoShop!;
         var gambler = await user.GetGamblerAsync(ct: ctx);
         var minWithdraw = await shop.GetMinimumWithdrawAsync(ctx);
-
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("amount", out var amount))
         {
             var (wagerMet, remaining) = await shop.GetWagerRequirementStatusAsync(gambler, ctx);
@@ -1424,6 +1514,10 @@ public class FlipSwitchCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessRiggingAsync(Models.Rigging.Switch, ct: ctx);
     }
 }
@@ -1448,6 +1542,10 @@ public class PushButtonCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessRiggingAsync(Models.Rigging.Button, ct: ctx);
     }
 }
@@ -1472,6 +1570,10 @@ public class PullLeverCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.ProcessRiggingAsync(Models.Rigging.Lever, ct: ctx);
     }
 }
@@ -1496,6 +1598,10 @@ public class DialCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("choice", out var choice)) return;
         var dialUp = choice.Value.Equals("up", StringComparison.OrdinalIgnoreCase);
         await botInstance.BotServices.KasinoShop!.ProcessRiggingAsync(Models.Rigging.Dial, dialUp: dialUp, ct: ctx);
@@ -1522,12 +1628,16 @@ public class KeypadCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         if (!arguments.TryGetValue("num", out var num) || !num.Value.TryParseDecimal(out var number))
         {
             await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, invalid keypad value.", autoDeleteAfter: TimeSpan.FromSeconds(10));
             return;
         }
-
+        
         await botInstance.BotServices.KasinoShop!.ProcessRiggingAsync(Models.Rigging.Keypad, keypadValue: number, ct: ctx);
     }
 }
@@ -1552,6 +1662,10 @@ public class PanelCommand : ICommand
     public async Task RunCommand(ChatBot botInstance, BotCommandMessageModel message, UserDbModel user,
         GroupCollection arguments, CancellationToken ctx)
     {
+        if (message is { RoomType: RoomType.Public, MessageUuid: not null })
+        {
+            await botInstance.KfClient.DeleteMessageAsync(message.MessageUuid, ct: ctx);
+        }
         await botInstance.BotServices.KasinoShop!.PrintRiggingStateAsync(ctx);
     }
 }
