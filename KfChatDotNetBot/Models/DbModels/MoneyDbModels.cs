@@ -359,5 +359,12 @@ public enum GamblerState
     /// the purposes of tracking statistics later to see how much KKK
     /// was erased by this event
     /// </summary>
-    EndOfYear2025Liquidated
+    EndOfYear2025Liquidated,
+    /// <summary>
+    /// Gambler rendered inactive by the End of Year 2026 Great Reset
+    /// This is treated no different to abandonment, state exists for
+    /// the purposes of tracking statistics later to see how much KKK
+    /// was erased by this event
+    /// </summary>
+    EndOfYear2026Liquidated
 }
