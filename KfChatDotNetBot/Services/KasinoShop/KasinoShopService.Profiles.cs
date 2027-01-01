@@ -10,26 +10,12 @@ public partial class KasinoShopService
 {
     public async Task EnsureProfileAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        var created = false;
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
-            var exists = await db.KasinoShopProfiles.AnyAsync(p => p.UserId == gambler.User.Id, ct);
-            if (exists) return;
+        await using var db = new ApplicationDbContext();
+        var exists = await db.KasinoShopProfiles.AnyAsync(p => p.UserId == gambler.User.Id, ct);
+        if (exists) return;
 
-            await LoadOrCreateProfileAsync(db, gambler, ct);
-            created = true;
-        }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
-
-        if (created)
-        {
-            await SendChatAsync($"Creating profile for {gambler.User.FormatUsername()}...", autoDeleteAfter: TimeSpan.FromSeconds(10));
-        }
+        await LoadOrCreateProfileAsync(db, gambler, ct);
+        await SendChatAsync($"Creating profile for {gambler.User.FormatUsername()}...", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     private static IQueryable<KasinoShopProfileDbModel> BuildProfileQuery(
@@ -184,7 +170,10 @@ public partial class KasinoShopService
         => HasSoberChip(sd, now) && sd.WeedBuffEnds.HasValue && sd.RehabStarted.HasValue && sd.WeedBuffEnds.Value > sd.RehabStarted.Value;
 
     private static int DaysSober(KasinoShopProfileStateDataModel sd, DateTimeOffset now)
-        => sd.RehabStarted.HasValue ? Math.Max(0, (now - sd.RehabStarted.Value).Days) : 0;
+    {
+        if (!sd.RehabStarted.HasValue) return 0;
+        return Math.Max(0, (now - sd.RehabStarted.Value).Days);
+    }
 
     private static int GetCrackTolerance(KasinoShopProfileStateDataModel sd, DateTimeOffset now)
     {
@@ -213,7 +202,12 @@ public partial class KasinoShopService
         DateTimeOffset now)
     {
         var basePenalty = Math.Min(maxWithdrawal, GetCrackTolerance(sd, now) * withdrawalPerTolerance);
-        return IsWeeded(sd, now) ? basePenalty * (decimal)weedCalm : basePenalty;
+        if (IsWeeded(sd, now))
+        {
+            return basePenalty * (decimal)weedCalm;
+        }
+
+        return basePenalty;
     }
 
     private static double GetPsychosisLowFlipChance(
@@ -257,11 +251,21 @@ public partial class KasinoShopService
         DateTimeOffset now)
     {
         var tolerance = GetCrackTolerance(sd, now);
-        var psychotic = IsPsychotic(sd, psychosisClearDays, now);
-        var length = TimeSpan.FromDays(Math.Max(minRehabDays, tolerance * rehabDaysPerDose) + (psychotic ? psychosisRehabDays : 0));
+        var rehabDays = Math.Max(minRehabDays, tolerance * rehabDaysPerDose);
+        if (IsPsychotic(sd, psychosisClearDays, now))
+        {
+            rehabDays += psychosisRehabDays;
+        }
+
+        var length = TimeSpan.FromDays(rehabDays);
         var waiting = GetRecoveredAt(sd, psychosisClearDays, now) - now;
         if (waiting < TimeSpan.Zero) waiting = TimeSpan.Zero;
-        return waiting < length ? waiting : length;
+        if (waiting < length)
+        {
+            return waiting;
+        }
+
+        return length;
     }
 
     private static void SyncProfileStateFlags(KasinoShopProfileDbModel profile, double psychosisClearDays, DateTimeOffset now)
@@ -315,7 +319,12 @@ public partial class KasinoShopService
     private static async Task<string> FormatBalanceTextAsync(decimal kryptoBalance, decimal outstandingLoans)
     {
         var net = GetNetKryptoBalance(kryptoBalance, outstandingLoans);
-        var suffix = outstandingLoans > 0 ? $"| Net Balance: {await net.FormatKasinoCurrencyAsync()}" : "";
+        var suffix = "";
+        if (outstandingLoans > 0)
+        {
+            suffix = $"| Net Balance: {await net.FormatKasinoCurrencyAsync()}";
+        }
+
         return $"Balance: {await kryptoBalance.FormatKasinoCurrencyAsync()}{suffix}";
     }
 
@@ -334,18 +343,10 @@ public partial class KasinoShopService
 
     public async Task SetDifficultyAsync(GamblerDbModel gambler, string difficulty, CancellationToken ct = default)
     {
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-            profile.Difficulty = difficulty;
-            await db.SaveChangesAsync(ct);
-        }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
+        await using var db = new ApplicationDbContext();
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        profile.Difficulty = difficulty;
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<string?> GetDifficultyAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -356,37 +357,24 @@ public partial class KasinoShopService
             .Where(p => p.UserId == gambler.User.Id)
             .Select(p => p.Difficulty)
             .FirstOrDefaultAsync(ct);
-        return string.IsNullOrEmpty(difficulty) ? null : difficulty;
+        if (string.IsNullOrEmpty(difficulty)) return null;
+        return difficulty;
     }
 
     public async Task UpdateGamblerAsync(GamblerDbModel gambler, CancellationToken ct = default)
     {
-        var alreadyMatching = false;
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        await using var db = new ApplicationDbContext();
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
 
-            if (profile.LastGamblerId == gambler.Id)
-            {
-                alreadyMatching = true;
-            }
-            else
-            {
-                profile.LastGamblerId = gambler.Id;
-                await db.SaveChangesAsync(ct);
-            }
-        }
-        finally
+        if (profile.LastGamblerId == gambler.Id)
         {
-            _dbWriteLock.Release();
+            await SendChatAsync($"{gambler.User.FormatUsername()}, gambler ID is already matching.", autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
         }
 
-        var message = alreadyMatching
-            ? $"{gambler.User.FormatUsername()}, gambler ID is already matching."
-            : $"{gambler.User.FormatUsername()}, shop gambler ID successfully updated.";
-        await SendChatAsync(message, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        profile.LastGamblerId = gambler.Id;
+        await db.SaveChangesAsync(ct);
+        await SendChatAsync($"{gambler.User.FormatUsername()}, shop gambler ID successfully updated.", autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task<(bool Met, decimal Remaining)> GetWagerRequirementStatusAsync(GamblerDbModel gambler, CancellationToken ct = default)
@@ -425,11 +413,23 @@ public partial class KasinoShopService
             var startStrength = psySettings[BuiltIn.Keys.KasinoShopPsychosisStartStrength].ToType<decimal>();
             var strengthPerFlip = psySettings[BuiltIn.Keys.KasinoShopPsychosisStrengthPerFlip].ToType<decimal>();
 
-            var high = sd.PsychosisHigh
-                ? wager <= sd.PsychosisUsualBet * sd.PsychosisPatience
-                : sd.PsychosisBaited && wager <= sd.PsychosisUsualBet * tinyBetRatio;
+            bool high;
+            if (sd.PsychosisHigh)
+            {
+                high = wager <= sd.PsychosisUsualBet * sd.PsychosisPatience;
+            }
+            else
+            {
+                high = sd.PsychosisBaited && wager <= sd.PsychosisUsualBet * tinyBetRatio;
+            }
+
             var strength = GetPsychosisStrength(sd, maxStrength, startStrength, strengthPerFlip);
-            return DefaultHouseEdgeModifier + (high ? strength : -strength);
+            if (high)
+            {
+                return DefaultHouseEdgeModifier + strength;
+            }
+
+            return DefaultHouseEdgeModifier - strength;
         }
 
         var settings = await SettingsProvider.GetMultipleValuesAsync([
@@ -480,40 +480,30 @@ public partial class KasinoShopService
             return;
         }
 
-        string reply;
-        await _dbWriteLock.WaitAsync(ct);
-        try
+        await using var db = new ApplicationDbContext();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
+
+        if (amount > profile.KryptoBalance)
         {
-            await using var db = new ApplicationDbContext();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-            var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
-
-            if (amount > profile.KryptoBalance)
-            {
-                await tx.RollbackAsync(ct);
-                reply = $"{gambler.User.FormatUsername()}, you don't have enough krypto to deposit {await amount.FormatKasinoCurrencyAsync()}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}";
-            }
-            else
-            {
-                var now = DateTimeOffset.UtcNow;
-                var newKasinoBalance = await ModifyGamblerBalanceInTxAsync(db, gambler.Id, amount, TransactionSourceEventType.Deposit, "KasinoShop deposit", now, ct);
-
-                profile.KryptoBalance -= amount;
-                profile.StateData.StatTracker.TotalDeposited += amount;
-                await db.SaveChangesAsync(ct);
-                await tx.CommitAsync(ct);
-
-                reply = $"{gambler.User.FormatUsername()}, you deposited {await amount.FormatKasinoCurrencyAsync()} to your kasino balance. Kasino Balance: {await newKasinoBalance.FormatKasinoCurrencyAsync()} | {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}";
-            }
-        }
-        finally
-        {
-            _dbWriteLock.Release();
+            await tx.RollbackAsync(ct);
+            await SendChatAsync(
+                $"{gambler.User.FormatUsername()}, you don't have enough krypto to deposit {await amount.FormatKasinoCurrencyAsync()}. {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
+                autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
         }
 
-        await SendChatAsync(reply, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        profile.KryptoBalance -= amount;
+        profile.StateData.StatTracker.TotalDeposited += amount;
+        var newKasinoBalance = await Money.ModifyBalanceAsync(db, gambler.Id, amount, TransactionSourceEventType.Deposit, "KasinoShop deposit", ct: ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await SendChatAsync(
+            $"{gambler.User.FormatUsername()}, you deposited {await amount.FormatKasinoCurrencyAsync()} to your kasino balance. Kasino Balance: {await newKasinoBalance.FormatKasinoCurrencyAsync()} | {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
+            autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task ProcessWithdrawAsync(GamblerDbModel gambler, decimal amount, CancellationToken ct = default)
@@ -533,101 +523,56 @@ public partial class KasinoShopService
             return;
         }
 
-        string reply;
-        await _dbWriteLock.WaitAsync(ct);
-        try
+        await using var db = new ApplicationDbContext();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        var trackedGambler = await db.Gamblers.FirstOrDefaultAsync(g => g.Id == gambler.Id, ct)
+            ?? throw new InvalidOperationException($"Gambler ID {gambler.Id} not found.");
+
+        if (amount > trackedGambler.Balance)
         {
-            await using var db = new ApplicationDbContext();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-            var trackedGambler = await db.Gamblers.FirstOrDefaultAsync(g => g.Id == gambler.Id, ct)
-                ?? throw new InvalidOperationException($"Gambler ID {gambler.Id} not found.");
-
-            if (amount > trackedGambler.Balance)
-            {
-                await tx.RollbackAsync(ct);
-                reply = $"{gambler.User.FormatUsername()}, you don't have enough to withdraw {await amount.FormatKasinoCurrencyAsync()}. Balance: {await trackedGambler.Balance.FormatKasinoCurrencyAsync()}";
-            }
-            else
-            {
-                var wagered = profile.StateData.SponsorWagerAmount ?? 0m;
-                var required = profile.StateData.SponsorWagerRequirement ?? 0m;
-                if (wagered < required)
-                {
-                    await tx.RollbackAsync(ct);
-                    reply = $"{gambler.User.FormatUsername()}, you cannot withdraw until you have completed your wagering requirements. You have wagered {wagered:N2} / {required:N2} KKK.";
-                }
-                else
-                {
-                    var now = DateTimeOffset.UtcNow;
-                    var newKasinoBalance = await ModifyGamblerBalanceInTxAsync(db, gambler.Id, -amount, TransactionSourceEventType.Withdraw, "KasinoShop withdraw", now, ct);
-
-                    profile.KryptoBalance += amount;
-                    profile.StateData.StatTracker.TotalWithdrawn += amount;
-                    var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
-
-                    await db.SaveChangesAsync(ct);
-                    await tx.CommitAsync(ct);
-
-                    reply = $"{gambler.User.FormatUsername()}, you withdrew {await amount.FormatKasinoCurrencyAsync()} to your krypto balance. Kasino Balance: {await newKasinoBalance.FormatKasinoCurrencyAsync()} | {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}";
-                }
-            }
-        }
-        finally
-        {
-            _dbWriteLock.Release();
+            await tx.RollbackAsync(ct);
+            await SendChatAsync(
+                $"{gambler.User.FormatUsername()}, you don't have enough to withdraw {await amount.FormatKasinoCurrencyAsync()}. Balance: {await trackedGambler.Balance.FormatKasinoCurrencyAsync()}",
+                autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
         }
 
-        await SendChatAsync(reply, autoDeleteAfter: TimeSpan.FromSeconds(10));
+        var wagered = profile.StateData.SponsorWagerAmount ?? 0m;
+        var required = profile.StateData.SponsorWagerRequirement ?? 0m;
+        if (wagered < required)
+        {
+            await tx.RollbackAsync(ct);
+            await SendChatAsync(
+                $"{gambler.User.FormatUsername()}, you cannot withdraw until you have completed your wagering requirements. You have wagered {wagered:N2} / {required:N2} KKK.",
+                autoDeleteAfter: TimeSpan.FromSeconds(10));
+            return;
+        }
+
+        profile.KryptoBalance += amount;
+        profile.StateData.StatTracker.TotalWithdrawn += amount;
+        var newKasinoBalance = await Money.ModifyBalanceAsync(db, gambler.Id, -amount, TransactionSourceEventType.Withdraw, "KasinoShop withdraw", ct: ct);
+        var outstanding = await GetOutstandingLoanBalanceAsync(db, profile.Id, ct);
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        await SendChatAsync(
+            $"{gambler.User.FormatUsername()}, you withdrew {await amount.FormatKasinoCurrencyAsync()} to your krypto balance. Kasino Balance: {await newKasinoBalance.FormatKasinoCurrencyAsync()} | {await FormatBalanceTextAsync(profile.KryptoBalance, outstanding)}",
+            autoDeleteAfter: TimeSpan.FromSeconds(10));
     }
 
     public async Task ResetAllProfilesAsync(CancellationToken ct = default)
     {
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.KasinoShopAssetValueChanges.ExecuteDeleteAsync(ct);
-            await db.KasinoShopInvestments.ExecuteDeleteAsync(ct);
-            await db.KasinoShopAssets.ExecuteDeleteAsync(ct);
-            await db.KasinoShopLoans.ExecuteDeleteAsync(ct);
-            await db.KasinoShopProfiles.ExecuteDeleteAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
-    }
-
-    private static async Task<decimal> ModifyGamblerBalanceInTxAsync(
-        ApplicationDbContext db,
-        int gamblerId,
-        decimal effect,
-        TransactionSourceEventType eventSource,
-        string? comment,
-        DateTimeOffset now,
-        CancellationToken ct)
-    {
-        var gambler = await db.Gamblers.FirstOrDefaultAsync(g => g.Id == gamblerId, ct)
-            ?? throw new InvalidOperationException($"Could not find gambler entity with ID {gamblerId}");
-
-        gambler.Balance += effect;
-        db.Transactions.Add(new TransactionDbModel
-        {
-            Gambler = gambler,
-            EventSource = eventSource,
-            Effect = effect,
-            Time = now,
-            TimeUnixEpochSeconds = now.ToUnixTimeSeconds(),
-            Comment = comment,
-            From = null,
-            NewBalance = gambler.Balance
-        });
-
-        return gambler.Balance;
+        await using var db = new ApplicationDbContext();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.KasinoShopAssetValueChanges.ExecuteDeleteAsync(ct);
+        await db.KasinoShopInvestments.ExecuteDeleteAsync(ct);
+        await db.KasinoShopAssets.ExecuteDeleteAsync(ct);
+        await db.KasinoShopLoans.ExecuteDeleteAsync(ct);
+        await db.KasinoShopProfiles.ExecuteDeleteAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     private static int GetSponsorLevel(decimal sponsorXp, List<SponsorLevelSettingEntry> sponsorLevels)
@@ -645,7 +590,12 @@ public partial class KasinoShopService
     private static string FormatSponsorProgress(decimal sponsorXp, List<SponsorLevelSettingEntry> sponsorLevels)
     {
         var level = GetSponsorLevel(sponsorXp, sponsorLevels);
-        var next = level < sponsorLevels.Count ? $" / {sponsorLevels[level].Xp:N0}" : "";
+        var next = "";
+        if (level < sponsorLevels.Count)
+        {
+            next = $" / {sponsorLevels[level].Xp:N0}";
+        }
+
         return $"Sponsor level {level} ({sponsorXp:N0}{next} XP)";
     }
 
@@ -675,10 +625,20 @@ public partial class KasinoShopService
         {
             var day = (int)(DateTimeOffset.UtcNow - DateTimeOffset.UnixEpoch).TotalDays;
             var seed = unchecked(day * 7919 + profile.UserId);
-            return new Random(seed).Next(100) < 50 ? entry.Amount : -entry.Amount;
+            if (new Random(seed).Next(100) < 50)
+            {
+                return entry.Amount;
+            }
+
+            return -entry.Amount;
         }
 
-        return entry.Buff == buff ? entry.Amount : 0m;
+        if (entry.Buff == buff)
+        {
+            return entry.Amount;
+        }
+
+        return 0m;
     }
 
     private static bool CanSmash(IEnumerable<KasinoShopProfileAssetDbModel> assets)

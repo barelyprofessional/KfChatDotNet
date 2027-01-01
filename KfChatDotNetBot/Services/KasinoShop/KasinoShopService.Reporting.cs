@@ -34,108 +34,53 @@ public partial class KasinoShopService
         var bigLossSmashChance = sponsorSettings[BuiltIn.Keys.KasinoShopPsychosisBigLossSmashChance].ToType<double>();
         var smashChanceBase = sponsorSettings[BuiltIn.Keys.KasinoShopPsychosisSmashChance].ToType<double>();
 
-        var shouldSmash = false;
+        await using var db = new ApplicationDbContext();
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
+        var now = DateTimeOffset.UtcNow;
+        var sd = profile.StateData;
+
+        var stat = sd.StatTracker.GameStats.FirstOrDefault(g => g.Game == game);
+        if (stat == null)
+        {
+            stat = new KasinoShopGameWagerStatModel { Game = game };
+            sd.StatTracker.GameStats.Add(stat);
+        }
+        stat.TotalWagered += wager;
+        stat.NetProfit += netEffect;
+
         string? levelUpMessage = null;
+        if (profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
+        {
+            var oldLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
+            var xpBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.SponsorXp, skinBuffs);
+            sd.SponsorXp += wager * (1m + xpBonus);
+            var newLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
+            if (newLevel > oldLevel)
+            {
+                var bonus = GetSponsorBonus(sd.SponsorXp, sponsorLevels);
+                levelUpMessage = $"{gambler.User.FormatUsername()}, you reached sponsor level {newLevel}! Your daily sponsor bonus is now {await bonus.FormatKasinoCurrencyAsync()}.";
+            }
+        }
+
         var wagerRequirementComplete = false;
-        (string Text, string? DmText)? psychosisAnnouncement = null;
-        KasinoShopProfileDbModel? whisperProfile = null;
-        DateTimeOffset whisperNow = default;
-        int kfId = 0;
-
-        await _dbWriteLock.WaitAsync(ct);
-        try
+        var required = sd.SponsorWagerRequirement ?? 0m;
+        if (required > 0m)
         {
-            await using var db = new ApplicationDbContext();
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct, includeAssets: true);
-            kfId = profile.User.KfId;
-            var now = DateTimeOffset.UtcNow;
-            var sd = profile.StateData;
-
-            var stat = sd.StatTracker.GameStats.FirstOrDefault(g => g.Game == game);
-            if (stat == null)
+            var wagered = (sd.SponsorWagerAmount ?? 0m) + wager;
+            sd.SponsorWagerAmount = wagered;
+            wagerRequirementComplete = wagered >= required;
+            if (wagerRequirementComplete || newBalance < 1m)
             {
-                stat = new KasinoShopGameWagerStatModel { Game = game };
-                sd.StatTracker.GameStats.Add(stat);
-            }
-            stat.TotalWagered += wager;
-            stat.NetProfit += netEffect;
-
-            if (profile.State.HasFlag(KasinoShopProfileStateFlags.IsSponsored))
-            {
-                var oldLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
-                var xpBonus = GetSkinBonus(profile, profile.Assets, SkinBuff.SponsorXp, skinBuffs);
-                sd.SponsorXp += wager * (1m + xpBonus);
-                var newLevel = GetSponsorLevel(sd.SponsorXp, sponsorLevels);
-                if (newLevel > oldLevel)
-                {
-                    var bonus = GetSponsorBonus(sd.SponsorXp, sponsorLevels);
-                    levelUpMessage = $"{gambler.User.FormatUsername()}, you reached sponsor level {newLevel}! Your daily sponsor bonus is now {await bonus.FormatKasinoCurrencyAsync()}.";
-                }
-            }
-
-            var required = sd.SponsorWagerRequirement ?? 0m;
-            if (required > 0m)
-            {
-                var wagered = (sd.SponsorWagerAmount ?? 0m) + wager;
-                sd.SponsorWagerAmount = wagered;
-                var finished = wagered >= required;
-                if (finished || newBalance < 1m)
-                {
-                    sd.SponsorWagerAmount = 0m;
-                    sd.SponsorWagerRequirement = 0m;
-                }
-                if (finished)
-                {
-                    wagerRequirementComplete = true;
-                }
-            }
-
-            var sendWhisper = false;
-            if (IsPsychotic(sd, psychosisClearDays, now))
-            {
-                var flipped = await RollPsychosisAsync(profile, profile.Assets, skinBuffs, wager, psychosisClearDays, now, ct);
-                var calm = (IsWeeded(sd, now) ? weedCalm : 1.0) * Math.Max(0.0, 1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, skinBuffs));
-                var quoteChance = flipped ? flipQuoteChance : netEffect < 0 ? lossQuoteChance : 0.0;
-
-                if (Money.GetRandomDouble(gambler) < quoteChance * calm)
-                {
-                    psychosisAnnouncement = await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, sendImmediately: false, ct);
-                }
-                else
-                {
-                    sendWhisper = true;
-                }
-
-                if (netEffect < 0 && CanSmash(profile.Assets))
-                {
-                    var smashChance = wager > newBalance / 10m
-                        ? bigLossSmashChance * calm
-                        : smashChanceBase * calm;
-                    if (Money.GetRandomDouble(gambler) <= smashChance)
-                    {
-                        shouldSmash = true;
-                    }
-                }
-            }
-
-            SyncProfileStateFlags(profile, psychosisClearDays, now);
-            await db.SaveChangesAsync(ct);
-
-            if (sendWhisper)
-            {
-                whisperProfile = profile;
-                whisperNow = now;
+                sd.SponsorWagerAmount = 0m;
+                sd.SponsorWagerRequirement = 0m;
             }
         }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
 
-        if (whisperProfile != null)
-        {
-            await SendWhisperAsync(whisperProfile, netEffect, whisperNow, ct);
-        }
+        var psychotic = IsPsychotic(sd, psychosisClearDays, now);
+        var flipped = psychotic && await RollPsychosisAsync(profile, profile.Assets, skinBuffs, wager, psychosisClearDays, now, ct);
+
+        SyncProfileStateFlags(profile, psychosisClearDays, now);
+        await db.SaveChangesAsync(ct);
 
         if (levelUpMessage != null)
         {
@@ -147,16 +92,52 @@ public partial class KasinoShopService
             await SendChatAsync($"{gambler.User.FormatUsername()}, wager requirement complete.", autoDeleteAfter: TimeSpan.FromSeconds(5));
         }
 
-        if (psychosisAnnouncement != null)
+        if (!psychotic)
         {
-            await SendRoomAsync(psychosisAnnouncement.Value.Text, autoDeleteAfter: TimeSpan.FromSeconds(10));
-            if (!string.IsNullOrEmpty(psychosisAnnouncement.Value.DmText))
-            {
-                _ = SendPrivatelyAsync(kfId, psychosisAnnouncement.Value.DmText, ct);
-            }
+            return;
         }
 
-        if (shouldSmash)
+        var weedMultiplier = 1.0;
+        if (IsWeeded(sd, now))
+        {
+            weedMultiplier = weedCalm;
+        }
+        var calm = weedMultiplier * Math.Max(0.0, 1.0 - (double)GetSkinBonus(profile, profile.Assets, SkinBuff.Calm, skinBuffs));
+
+        var quoteChance = 0.0;
+        if (flipped)
+        {
+            quoteChance = flipQuoteChance;
+        }
+        else if (netEffect < 0)
+        {
+            quoteChance = lossQuoteChance;
+        }
+
+        if (Money.GetRandomDouble(gambler) < quoteChance * calm)
+        {
+            await AnnouncePsychosisAsync(db, profile, gambler.User.KfUsername, now, ct: ct);
+        }
+        else
+        {
+            await SendWhisperAsync(profile, netEffect, now, ct);
+        }
+
+        if (netEffect >= 0 || !CanSmash(profile.Assets))
+        {
+            return;
+        }
+
+        double smashChance;
+        if (wager > newBalance / 10m)
+        {
+            smashChance = bigLossSmashChance * calm;
+        }
+        else
+        {
+            smashChance = smashChanceBase * calm;
+        }
+        if (Money.GetRandomDouble(gambler) <= smashChance)
         {
             await ProcessSmashAsync(gambler, ct);
         }
@@ -171,40 +152,24 @@ public partial class KasinoShopService
 
         var juicerKreditRatio = (await SettingsProvider.GetValueAsync(BuiltIn.Keys.KasinoShopJuicerKreditRatio)).ToType<decimal>();
 
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
+        await using var db = new ApplicationDbContext();
 
-            var recipientProfile = await LoadOrCreateProfileAsync(db, recipient, ct);
-            recipientProfile.StateData.StatTracker.TotalDeposited += amount;
+        var recipientProfile = await LoadOrCreateProfileAsync(db, recipient, ct);
+        recipientProfile.StateData.StatTracker.TotalDeposited += amount;
 
-            var senderProfile = await LoadOrCreateProfileAsync(db, sender, ct);
-            senderProfile.StateData.StatTracker.TotalWithdrawn += amount;
-            senderProfile.StateData.KreditScore += amount * juicerKreditRatio;
+        var senderProfile = await LoadOrCreateProfileAsync(db, sender, ct);
+        senderProfile.StateData.StatTracker.TotalWithdrawn += amount;
+        senderProfile.StateData.KreditScore += amount * juicerKreditRatio;
 
-            await db.SaveChangesAsync(ct);
-        }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task RecordLossbackAsync(GamblerDbModel gambler, decimal amount, CancellationToken ct = default)
     {
-        await _dbWriteLock.WaitAsync(ct);
-        try
-        {
-            await using var db = new ApplicationDbContext();
-            var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
-            profile.StateData.StatTracker.TotalLossback += amount;
-            await db.SaveChangesAsync(ct);
-        }
-        finally
-        {
-            _dbWriteLock.Release();
-        }
+        await using var db = new ApplicationDbContext();
+        var profile = await LoadOrCreateProfileAsync(db, gambler, ct);
+        profile.StateData.StatTracker.TotalLossback += amount;
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task PrintRtpAsync(GamblerDbModel gambler, CancellationToken ct = default)

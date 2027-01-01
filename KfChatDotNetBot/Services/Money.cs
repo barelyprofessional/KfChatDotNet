@@ -290,6 +290,24 @@ public static class Money
         CancellationToken ct = default)
     {
         await using var db = new ApplicationDbContext();
+        return await ModifyBalanceAsync(db, gamblerId, effect, eventSource, comment, fromId, ct);
+    }
+
+    /// <summary>
+    /// Modify a gambler's balance by a given +/- amount using a caller-owned DbContext
+    /// </summary>
+    /// <param name="db">Existing DbContext to participate in an active transaction (caller retains ownership)</param>
+    /// <param name="gamblerId">Gambler entity whose balance you wish to modify</param>
+    /// <param name="effect">The 'effect' of this modification, as in how much to add or remove</param>
+    /// <param name="eventSource">The event which initiated this balance modification</param>
+    /// <param name="comment">Optional comment to provide for the transaction</param>
+    /// <param name="fromId">If applicable, who sent the transaction (e.g. if a juicer)</param>
+    /// <param name="ct">Cancellation token</param>
+    /// <returns>New balance after modification</returns>
+    public static async Task<decimal> ModifyBalanceAsync(ApplicationDbContext db, int gamblerId, decimal effect,
+        TransactionSourceEventType eventSource, string? comment = null, int? fromId = null,
+        CancellationToken ct = default)
+    {
         var gambler = await db.Gamblers.FirstOrDefaultAsync(x => x.Id == gamblerId, cancellationToken: ct);
         if (gambler == null)
         {
@@ -298,17 +316,22 @@ public static class Money
         _logger.Info($"Updating balance for {gambler.Id} with effect {effect:N}. Balance is currently {gambler.Balance:N}");
         gambler.Balance += effect;
         _logger.Info($"Balance is now {gambler.Balance:N}");
-        var from = await db.Gamblers.FirstOrDefaultAsync(x => x.Id == fromId, cancellationToken: ct);
+        GamblerDbModel? from = null;
+        if (fromId.HasValue)
+        {
+            from = await db.Gamblers.FirstOrDefaultAsync(x => x.Id == fromId.Value, cancellationToken: ct);
+        }
+        var now = DateTimeOffset.UtcNow;
         await db.Transactions.AddAsync(new TransactionDbModel
         {
             Gambler = gambler,
             EventSource = eventSource,
             Effect = effect,
-            Time = DateTimeOffset.UtcNow,
+            Time = now,
             Comment = comment,
             From = from,
             NewBalance = gambler.Balance,
-            TimeUnixEpochSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            TimeUnixEpochSeconds = now.ToUnixTimeSeconds()
         }, ct);
         await db.SaveChangesAsync(ct);
         return gambler.Balance;

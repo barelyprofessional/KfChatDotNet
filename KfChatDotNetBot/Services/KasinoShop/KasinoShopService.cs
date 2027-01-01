@@ -18,7 +18,6 @@ public partial class KasinoShopService
     private readonly ChatBot _bot;
     private readonly CancellationTokenSource _serviceCts;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
-    private readonly SemaphoreSlim _dbWriteLock = new(1, 1);
     private readonly object _houseEdgeLock = new();
     private readonly SemaphoreSlim _schedulerSignal = new(0, 1);
 
@@ -262,12 +261,18 @@ public partial class KasinoShopService
     {
         if (until == null) return FormatTime(TimeSpan.Zero);
         var remaining = until.Value - DateTimeOffset.UtcNow;
-        return FormatTime(remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining);
+        if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+        return FormatTime(remaining);
     }
 
     public static string FormatTime(TimeSpan time)
     {
         if (time < TimeSpan.Zero) time = TimeSpan.Zero;
-        return time.TotalHours >= 24 ? $"{(int)time.TotalDays}d {time.Hours}h" : $"{time.Hours}h {time.Minutes}m";
+        if (time.TotalHours >= 24)
+        {
+            return $"{(int)time.TotalDays}d {time.Hours}h";
+        }
+
+        return $"{time.Hours}h {time.Minutes}m";
     }
 }

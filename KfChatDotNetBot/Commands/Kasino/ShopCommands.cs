@@ -28,16 +28,26 @@ public class ShopToggleCommand : ICommand
         if (enable)
         {
             var changed = await botInstance.BotServices.EnableKasinoShopAsync(ctx);
-            reply = changed
-                ? $"{user.FormatUsername()}, Kasino Shop has been enabled."
-                : $"{user.FormatUsername()}, Kasino Shop is already enabled.";
+            if (changed)
+            {
+                reply = $"{user.FormatUsername()}, Kasino Shop has been enabled.";
+            }
+            else
+            {
+                reply = $"{user.FormatUsername()}, Kasino Shop is already enabled.";
+            }
         }
         else
         {
             var changed = await botInstance.BotServices.DisableKasinoShopAsync(ctx);
-            reply = changed
-                ? $"{user.FormatUsername()}, Kasino Shop has been disabled."
-                : $"{user.FormatUsername()}, Kasino Shop is already disabled.";
+            if (changed)
+            {
+                reply = $"{user.FormatUsername()}, Kasino Shop has been disabled.";
+            }
+            else
+            {
+                reply = $"{user.FormatUsername()}, Kasino Shop is already disabled.";
+            }
         }
 
         await botInstance.SendChatMessageAsync(reply);
@@ -1107,9 +1117,11 @@ public class ShopDrugsCommand : ICommand
 
             if (!amountArg.Value.TryParseDecimal(out var amount) || amount < 1)
             {
-                var errorMessage = drug == 3
-                    ? "you must smoke at least 1 floor nug."
-                    : "you have to spend money to buy drugs.";
+                var errorMessage = "you have to spend money to buy drugs.";
+                if (drug == 3)
+                {
+                    errorMessage = "you must smoke at least 1 floor nug.";
+                }
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {errorMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
@@ -1157,9 +1169,11 @@ public class ShopDrugsCommand : ICommand
 
             if (amount < 1)
             {
-                var errorMessage = drug == 3
-                    ? "you must smoke at least 1 floor nug."
-                    : "you have to spend money to buy drugs.";
+                var errorMessage = "you have to spend money to buy drugs.";
+                if (drug == 3)
+                {
+                    errorMessage = "you must smoke at least 1 floor nug.";
+                }
                 await botInstance.SendChatMessageAsync($"{user.FormatUsername()}, {errorMessage}", autoDeleteAfter: TimeSpan.FromSeconds(10));
                 return;
             }
@@ -1357,9 +1371,11 @@ public class ShopWithdrawCommand : ICommand
         if (!arguments.TryGetValue("amount", out var amount))
         {
             var (wagerMet, remaining) = await shop.GetWagerRequirementStatusAsync(gambler, ctx);
-            var wagerLock = wagerMet
-                ? string.Empty
-                : $", and you need to finish your wager requirement before you can withdraw. {await remaining.FormatKasinoCurrencyAsync()} remaining to be wagered before you can withdraw.";
+            var wagerLock = string.Empty;
+            if (!wagerMet)
+            {
+                wagerLock = $", and you need to finish your wager requirement before you can withdraw. {await remaining.FormatKasinoCurrencyAsync()} remaining to be wagered before you can withdraw.";
+            }
 
             await botInstance.SendChatMessageAsync(
                 $"{user.FormatUsername()}, you can withdraw from your kasino balance of {await gambler.Balance.FormatKasinoCurrencyAsync()}. You must withdraw a minimum of {await minWithdraw.FormatKasinoCurrencyAsync()}{wagerLock}.",

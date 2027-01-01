@@ -102,9 +102,11 @@ public class CecilCommand : ICommand
             }
         }
 
-        string? shopDiff = !customDiff && shop != null
-            ? await shop.GetDifficultyAsync(gambler, ctx)
-            : null;
+        string? shopDiff = null;
+        if (!customDiff && shop != null)
+        {
+            shopDiff = await shop.GetDifficultyAsync(gambler, ctx);
+        }
         if (!string.IsNullOrEmpty(shopDiff))
         {
             var skew = Skew.FromToken(shopDiff);
