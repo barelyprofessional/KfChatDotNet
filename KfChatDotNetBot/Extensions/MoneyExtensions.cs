@@ -12,8 +12,8 @@ public static class MoneyExtensions
     /// <param name="prefixSymbol">Whether to prefix the symbol</param>
     /// <param name="wrapInPlainBbCode">Whether to wrap the resulting string in [plain][/plain] BBCode to avoid characters being interpreted as emotes</param>
     /// <returns></returns>
-    public static async Task<string> FormatKasinoCurrencyAsync(this decimal amount, bool suffixSymbol = true,
-        bool prefixSymbol = false, bool wrapInPlainBbCode = true)
+    public static async Task<string> FormatKasinoCurrencyAsync(this decimal amount, bool suffixSymbol = false,
+        bool prefixSymbol = true, bool wrapInPlainBbCode = true)
     {
         var settings = await
             SettingsProvider.GetMultipleValuesAsync([BuiltIn.Keys.MoneySymbolPrefix, BuiltIn.Keys.MoneySymbolSuffix]);
