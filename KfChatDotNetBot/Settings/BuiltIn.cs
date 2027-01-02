@@ -650,7 +650,7 @@ public static class BuiltIn
         public static string KasinoShopRiggingLeverReturnMinutes = "Kasino.Shop.Rigging.LeverReturnMinutes";
         [BuiltInSetting("Low house edge modifier value when flipping the rigging switch", SettingValueType.Text, "-0.9", SignedDecimalRegex)]
         public static string KasinoShopRiggingSwitchLow = "Kasino.Shop.Rigging.SwitchLow";
-        [BuiltInSetting("High house edge modifier value when flipping the rigging switch", SettingValueType.Text, "1.02", SignedDecimalRegex)]
+        [BuiltInSetting("High house edge modifier value when flipping the rigging switch", SettingValueType.Text, "4.02", SignedDecimalRegex)]
         public static string KasinoShopRiggingSwitchHigh = "Kasino.Shop.Rigging.SwitchHigh";
         [BuiltInSetting("Step size for turning the rigging dial up or down", SettingValueType.Text, "0.01", DecimalRegex)]
         public static string KasinoShopRiggingDialStep = "Kasino.Shop.Rigging.DialStep";
